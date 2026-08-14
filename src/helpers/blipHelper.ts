@@ -1,0 +1,31 @@
+import { config } from "../config.js";
+import { Tracking } from "../types/blip.js";
+import { Brand } from "../types/audience.js";
+import { normalizeToUpperCase } from "./stellantisHelper.js";
+
+export function getAuthKeyByBrand(brand: Brand) {
+  switch (normalizeToUpperCase(brand)) {
+    case "FIAT":
+      return config.blip.fiatAuthKey;
+    case "JEEP":
+      return config.blip.jeepAuthKey;
+    case "RAM":
+      return config.blip.ramAuthKey;
+    case "PEUGEOT":
+      return config.blip.peugeotAuthKey;
+    case "CITROEN":
+      return config.blip.citroenAuthKey;
+    case "LEAPMOTOR":
+      return config.blip.leapmotorAuthKey;
+    default:
+      throw new Error(`Unknown brand: ${brand}`);
+  }
+}
+
+export function filterContactsInOptOutTracking(trackings: Tracking[]): string[] {
+  return trackings.map(t => {
+    // action: 28/07/2026 17:46:01 | stellantis_arg_peugeot_peugeotlions_bmc_beneficio_00 | Peugeot | 29/07/2026 10:01:18 | 5491165633136 | 5491165633136@wa.gw.msging.net | Cancelar
+    const phone = t.action.split(" | ")[4];
+    return phone;
+  });
+}
