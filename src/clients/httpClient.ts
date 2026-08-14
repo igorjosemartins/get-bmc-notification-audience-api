@@ -1,9 +1,5 @@
 import axios, { type AxiosInstance } from "axios";
-
-type HttpClientOptions = {
-  baseUrl: string;
-  headers?: Record<string, string>;
-};
+import { HttpClientOptions } from "../types/http.js";
 
 function toHttpError(error: unknown, method: string, path: string): Error {
   if (axios.isAxiosError(error)) {
