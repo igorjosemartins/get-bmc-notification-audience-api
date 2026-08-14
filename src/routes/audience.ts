@@ -1,21 +1,31 @@
 import type { FastifyInstance } from "fastify";
-import { getAudience } from "../services/audienceService.js";
-
-type AudienceQuerystring = {
-  eventId?: string;
-  brand?: string;
-  startDate?: string;
-  optOut?: string;
-};
+import {
+  getAudienceByEventController,
+  getAudienceByBrandController,
+  getEventAvailableDatesController,
+} from "../controllers/audienceController.js";
+import {
+  AudienceByEventQuerystring,
+  AudienceByBrandQuerystring,
+  EventAvailableDatesQuerystring,
+} from "../types/audience.js";
 
 export async function audienceRoutes(app: FastifyInstance) {
-  app.get<{ Querystring: AudienceQuerystring }>("/audience", async (request, reply) => {
-    const { eventId, brand, startDate, optOut } = request.query;
-    
-    const optOutEnabled = (optOut === "true");
+  app.get<{ Querystring: AudienceByEventQuerystring }>("/audience-by-event", async (request, reply) => {
+    const data = await getAudienceByEventController(request.query);
 
-    const data = await getAudience({ eventId, brand, startDate, optOut: optOutEnabled });
-    
+    return reply.send(data);
+  });
+
+  app.get<{ Querystring: AudienceByBrandQuerystring }>("/audience-by-brand", async (request, reply) => {
+    const data = await getAudienceByBrandController(request.query);
+
+    return reply.send(data);
+  });
+
+  app.get<{ Querystring: EventAvailableDatesQuerystring }>("/audience-available-dates", async (request, reply) => {
+    const data = await getEventAvailableDatesController(request.query);
+
     return reply.send(data);
   });
 }
