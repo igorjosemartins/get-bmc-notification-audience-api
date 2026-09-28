@@ -15,7 +15,7 @@ export async function getAudienceController(rawQuery: unknown) {
     case "beneficio":
       return await getAudienceByEventFilteredByOptOut(query.eventId, query.isoDate, query.brand);
     case "convocatoria":
-      return await getAudienceByBrand(query.eventId, query.brand, query.provinces);
+      return await getAudienceByBrand(query.eventId, query.isoDate, query.brand, query.provinces);
   }
 }
 

@@ -99,7 +99,7 @@ Monta a base de contatos. O `notificationType` define a regra e os parâmetros e
 |---|---|---|---|
 | `confirmacion` | Inscritos no evento na data `isoDate` | `eventId`, `isoDate` | — |
 | `beneficio` | Inscritos no evento na data `isoDate`, menos os opt-outs da marca na Blip | `eventId`, `isoDate`, `brand` | — |
-| `convocatoria` | Membros do clube da marca (filtrados por `provinces`, se houver), menos os opt-outs da marca e menos todos os inscritos no evento, em qualquer data | `eventId`, `brand` | `provinces` |
+| `convocatoria` | Membros do clube da marca (filtrados por `provinces`, se houver), menos os opt-outs da marca e menos os inscritos no evento na data `isoDate` | `eventId`, `isoDate`, `brand` | `provinces` |
 
 | Param | Formato |
 |---|---|

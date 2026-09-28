@@ -26,7 +26,7 @@ export async function getAudienceByEventFilteredByOptOut(eventId: number, isoDat
   return audience.filter(({ phone }) => !optOutPhones.has(phone));
 }
 
-export async function getAudienceByBrand(eventId: number, brand: Brand, provinces?: string[]) {
+export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString, brand: Brand, provinces?: string[]) {
   const { data } = await getClubMembers();
   const normalizedBrand = normalizeToUpperCase(brand);
   const normalizedPronvices = provinces ? provinces.map(normalizeToUpperCase) : null;
@@ -40,7 +40,7 @@ export async function getAudienceByBrand(eventId: number, brand: Brand, province
 
   const [optOutPhones, subscriberPhones] = await Promise.all([
     getOptOutPhones(brand),
-    getEventSubscribersPhones(eventId),
+    getEventSubscribersPhones(eventId, isoDate),
   ]);
 
   return formatAudience(filteredData).filter(({ phone }) => !optOutPhones.has(phone) && !subscriberPhones.has(phone));
@@ -52,9 +52,8 @@ async function getOptOutPhones(brand: Brand) {
   return new Set(optOutContacts);
 }
 
-async function getEventSubscribersPhones(eventId: number) {
-  const { data } = await getEventSubscribers(eventId);
-  const subscribers = formatAudience(data);
+async function getEventSubscribersPhones(eventId: number, isoDate: IsoDateString) {
+  const subscribers = await getAudienceByEvent(eventId, isoDate);
 
   return new Set(subscribers.map(({ phone }) => phone));
 }

@@ -44,8 +44,7 @@ export const audienceQuerySchema = z.discriminatedUnion(
   [
     z.object({ notificationType: z.literal("confirmacion"), eventId, isoDate }),
     z.object({ notificationType: z.literal("beneficio"), eventId, isoDate, brand }),
-    // No isoDate: convocatoria excludes every subscriber of the event, whatever the date
-    z.object({ notificationType: z.literal("convocatoria"), eventId, brand, provinces }),
+    z.object({ notificationType: z.literal("convocatoria"), eventId, isoDate, brand, provinces }),
   ],
   // Here `issue.input` is the whole query, not the notificationType value
   {
