@@ -4,84 +4,23 @@ import {
   getAudienceByBrand,
   getEventAvailableDates,
 } from "../services/audienceService.js";
-import { normalizeToUpperCase } from "../helpers/stellantisHelper.js";
-import { BadRequestError } from "../helpers/httpErrors.js";
-import {
-  BRANDS,
-  Brand,
-  NotificationTypes,
-  EventAvailableDatesQuerystring,
-  AudienceQueryString,
-} from "../types/audience.js";
+import { audienceQuerySchema, eventAvailableDatesQuerySchema, parseQuery } from "../schemas/audienceSchemas.js";
 
-const handlers = {
-  confirmacion: getConfirmacionAudienceController,
-  beneficio: getBeneficioAudienceController,
-  convocatoria: getConvocatoriaAudienceController
-};
+export async function getAudienceController(rawQuery: unknown) {
+  const query = parseQuery(audienceQuerySchema, rawQuery);
 
-const requiredParams: Record<NotificationTypes, (keyof AudienceQueryString)[]> = {
-  confirmacion: ["eventId"],
-  beneficio: ["eventId", "brand"],
-  convocatoria: ["eventId", "brand"],
-};
-
-export async function getAudienceController(query: AudienceQueryString) {
-  const { notificationType } = query;
-
-  if (!notificationType) throw new BadRequestError("Query param 'notificationType' is mandatory.");
-
-  if (!Object.hasOwn(handlers, notificationType)) {
-    throw new BadRequestError(`Invalid notificationType '${notificationType}'. Expected: ${Object.keys(handlers).map(t => `'${t}'`).join(", ")}.`);
-  }
-
-  validateQuery(query, requiredParams[notificationType]);
-
-  return await handlers[notificationType]({ ...query, brand: findBrand(query.brand) });
-}
-
-async function getConfirmacionAudienceController(query: AudienceQueryString) {
-  return await getAudienceByEvent(Number(query.eventId));
-}
-
-async function getBeneficioAudienceController(query: AudienceQueryString) {
-  return await getAudienceByEventFilteredByOptOut(Number(query.eventId), query.brand as Brand);
-}
-
-async function getConvocatoriaAudienceController(query: AudienceQueryString) {
-  return await getAudienceByBrand(Number(query.eventId), query.brand as Brand, query.provinces);
-}
-
-export async function getEventAvailableDatesController(query: EventAvailableDatesQuerystring) {
-  validateQuery(query, ["eventId"]);
-
-  return await getEventAvailableDates(Number(query.eventId));
-}
-
-function validateQuery<T extends object>(query: T, required: (keyof T)[]) {
-  const missing = required.filter(param => query[param] === undefined || query[param] === "");
-
-  if (missing.length) {
-    throw new BadRequestError(`Missing mandatory query params: ${missing.map(p => `'${String(p)}'`).join(", ")}.`);
-  }
-
-  const { eventId } = query as { eventId?: string };
-
-  if (eventId !== undefined && !/^\d+$/.test(eventId)) {
-    throw new BadRequestError(`Query param 'eventId' must be a positive integer. Received: '${eventId}'.`);
-  }
-
-  const { brand } = query as { brand?: string };
-
-  // Only validated for notification types that use it (e.g. ignored on 'confirmacion')
-  if (required.includes("brand" as keyof T) && !findBrand(brand)) {
-    throw new BadRequestError(`Invalid brand '${brand}'. Expected: ${BRANDS.map(b => `'${b}'`).join(", ")}.`);
+  switch (query.notificationType) {
+    case "confirmacion":
+      return await getAudienceByEvent(query.eventId);
+    case "beneficio":
+      return await getAudienceByEventFilteredByOptOut(query.eventId, query.brand);
+    case "convocatoria":
+      return await getAudienceByBrand(query.eventId, query.brand, query.provinces);
   }
 }
 
-// Case and accent insensitive match, returning the canonical name (e.g. "citroen" -> "Citroën")
-function findBrand(value?: string): Brand | undefined {
-  if (value === undefined) return undefined;
+export async function getEventAvailableDatesController(rawQuery: unknown) {
+  const { eventId } = parseQuery(eventAvailableDatesQuerySchema, rawQuery);
 
-  return BRANDS.find(brand => normalizeToUpperCase(brand) === normalizeToUpperCase(value));
+  return await getEventAvailableDates(eventId);
 }
