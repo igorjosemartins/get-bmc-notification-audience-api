@@ -11,6 +11,6 @@ export async function getEventSubscribers(eventId: number): Promise<StellantisDa
   return await client.post("/reservas/obtener-reservas-activas", { actividad_id: eventId });
 }
 
-export async function getBrandSubscribers(): Promise<StellantisData> {
+export async function getClubMembers(): Promise<StellantisData> {
   return await client.post("/fidelizados/listado");
 }

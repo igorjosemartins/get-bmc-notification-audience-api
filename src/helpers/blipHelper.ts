@@ -15,8 +15,10 @@ export function getAuthKeyByBrand(brand: Brand) {
       return config.blip.peugeotAuthKey;
     case "CITROEN":
       return config.blip.citroenAuthKey;
-    case "LEAPMOTOR":
-      return config.blip.leapmotorAuthKey;
+    // case "DS AUTOMOBILES":
+    //   return config.blip.dsAuthKey;
+    // case "LEAPMOTOR":
+    //   return config.blip.leapmotorAuthKey;
     default:
       throw new Error(`Unknown brand: ${brand}`);
   }
@@ -26,6 +28,14 @@ export function filterContactsInOptOutTracking(trackings: Tracking[]): string[] 
   return trackings.map(t => {
     // action: 28/07/2026 17:46:01 | stellantis_arg_peugeot_peugeotlions_bmc_beneficio_00 | Peugeot | 29/07/2026 10:01:18 | 5491165633136 | 5491165633136@wa.gw.msging.net | Cancelar
     const phone = t.action.split(" | ")[4];
-    return phone;
+    return `+${phone}`;
   });
+}
+
+export function getDate(days = 0) {
+  const date = new Date();
+  
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().split("T")[0];
 }

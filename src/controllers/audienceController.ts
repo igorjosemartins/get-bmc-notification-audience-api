@@ -4,45 +4,90 @@ import {
   getAudienceByBrand,
   getEventAvailableDates,
 } from "../services/audienceService.js";
+import { normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import {
+  BRANDS,
   Brand,
-  AudienceByEventQuerystring,
-  AudienceByBrandQuerystring,
+  NotificationTypes,
   EventAvailableDatesQuerystring,
+  AudienceQueryString,
 } from "../types/audience.js";
 
-export async function getAudienceByEventController(query: AudienceByEventQuerystring) {
-  const eventId = Number(query.eventId);
-  const optOutEnabled = query.optOut === "true";
-
-  if (!optOutEnabled) return await getAudienceByEvent(eventId);
-
-  if (!query.brand || !query.startDate) {
-    throw new Error("`brand` and `startDate` are required when `optOut` is true");
-  }
-
-  return await getAudienceByEventFilteredByOptOut(eventId, query.brand as Brand, query.startDate);
+// Fastify uses `statusCode` and `code` to build the error response:
+// { statusCode: 400, code: "INVALID_QUERY_PARAMS", error: "Bad Request", message: "..." }
+class BadRequestError extends Error {
+  statusCode = 400;
+  code = "INVALID_QUERY_PARAMS";
 }
 
-export async function getAudienceByBrandController(query: AudienceByBrandQuerystring) {
-  const { brand, startDate, eventId } = query;
+const handlers = {
+  confirmacion: getConfirmacionAudienceController,
+  beneficio: getBeneficioAudienceController,
+  convocatoria: getConvocatoriaAudienceController
+};
 
-  const filters = {
-    optOut: query.optOut === "true",
-    eventUnsubscribers: query.eventUnsubscribers === "true",
-  };
+const requiredParams: Record<NotificationTypes, (keyof AudienceQueryString)[]> = {
+  confirmacion: ["eventId"],
+  beneficio: ["eventId", "brand"],
+  convocatoria: ["eventId", "brand"],
+};
 
-  if (filters.optOut && !startDate) {
-    throw new Error("`startDate` is required when `optOut` is true");
+export async function getAudienceController(query: AudienceQueryString) {
+  const { notificationType } = query;
+
+  if (!notificationType) throw new BadRequestError("Query param 'notificationType' is mandatory.");
+
+  if (!Object.hasOwn(handlers, notificationType)) {
+    throw new BadRequestError(`Invalid notificationType '${notificationType}'. Expected: ${Object.keys(handlers).map(t => `'${t}'`).join(", ")}.`);
   }
 
-  if (filters.eventUnsubscribers && !eventId) {
-    throw new Error("`eventId` is required when `eventUnsubscribers` is true");
-  }
+  validateQuery(query, requiredParams[notificationType]);
 
-  return await getAudienceByBrand(brand as Brand, filters, startDate as string, Number(eventId));
+  return await handlers[notificationType]({ ...query, brand: findBrand(query.brand) });
+}
+
+async function getConfirmacionAudienceController(query: AudienceQueryString) {
+  return await getAudienceByEvent(Number(query.eventId));
+}
+
+async function getBeneficioAudienceController(query: AudienceQueryString) {
+  return await getAudienceByEventFilteredByOptOut(Number(query.eventId), query.brand as Brand);
+}
+
+async function getConvocatoriaAudienceController(query: AudienceQueryString) {
+  return await getAudienceByBrand(Number(query.eventId), query.brand as Brand, query.provinces);
 }
 
 export async function getEventAvailableDatesController(query: EventAvailableDatesQuerystring) {
+  validateQuery(query, ["eventId"]);
+
   return await getEventAvailableDates(Number(query.eventId));
+}
+
+function validateQuery<T extends object>(query: T, required: (keyof T)[]) {
+  const missing = required.filter(param => query[param] === undefined || query[param] === "");
+
+  if (missing.length) {
+    throw new BadRequestError(`Missing mandatory query params: ${missing.map(p => `'${String(p)}'`).join(", ")}.`);
+  }
+
+  const { eventId } = query as { eventId?: string };
+
+  if (eventId !== undefined && !/^\d+$/.test(eventId)) {
+    throw new BadRequestError(`Query param 'eventId' must be a positive integer. Received: '${eventId}'.`);
+  }
+
+  const { brand } = query as { brand?: string };
+
+  // Only validated for notification types that use it (e.g. ignored on 'confirmacion')
+  if (required.includes("brand" as keyof T) && !findBrand(brand)) {
+    throw new BadRequestError(`Invalid brand '${brand}'. Expected: ${BRANDS.map(b => `'${b}'`).join(", ")}.`);
+  }
+}
+
+// Case and accent insensitive match, returning the canonical name (e.g. "citroen" -> "Citroën")
+function findBrand(value?: string): Brand | undefined {
+  if (value === undefined) return undefined;
+
+  return BRANDS.find(brand => normalizeToUpperCase(brand) === normalizeToUpperCase(value));
 }

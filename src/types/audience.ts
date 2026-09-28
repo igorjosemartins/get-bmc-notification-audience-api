@@ -1,28 +1,19 @@
-export type Brand = "Ram" | "Jeep" | "Fiat" | "Peugeot" | "Citroën" | "Abarth" | "DS Automobiles";
+export const BRANDS = ["Ram", "Jeep", "Fiat", "Peugeot", "Citroën", "DS Automobiles"] as const;
 
-export type AudienceFilters = {
-  optOut: boolean;
-  eventUnsubscribers: boolean;
-}
+export type Brand = (typeof BRANDS)[number];
+
+export type NotificationTypes = "confirmacion" | "beneficio" | "convocatoria";
 
 export type FormattedAudienceContact = {
   name: string;
   phone: string;
 };
 
-export type AudienceByEventQuerystring = {
+export type AudienceQueryString = {
+  notificationType: NotificationTypes;
   eventId: string;
   brand?: string;
-  startDate?: string;
-  optOut?: string;
-};
-
-export type AudienceByBrandQuerystring = {
-  brand: string;
-  startDate?: string;
-  eventId?: string;
-  optOut?: string;
-  eventUnsubscribers?: string;
+  provinces?: string[];
 };
 
 export type EventAvailableDatesQuerystring = {

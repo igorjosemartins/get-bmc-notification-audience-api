@@ -21,6 +21,7 @@ export const config = {
     ramAuthKey: requireEnv("BLIP_RAM_ROUTER_KEY"),
     peugeotAuthKey: requireEnv("BLIP_PEUGEOT_ROUTER_KEY"),
     citroenAuthKey: requireEnv("BLIP_CITROEN_ROUTER_KEY"),
+    dsAuthKey: requireEnv("BLIP_DS_ROUTER_KEY"),
     leapmotorAuthKey: requireEnv("BLIP_LEAPMOTOR_ROUTER_KEY"),
   }
 };
