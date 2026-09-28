@@ -15,7 +15,7 @@ export function getAuthKeyByBrand(brand: Brand) {
       return config.blip.peugeotAuthKey;
     case "CITROEN":
       return config.blip.citroenAuthKey;
-    // case "DS AUTOMOBILES":
+    // case "DSAUTOMOBILES":
     //   return config.blip.dsAuthKey;
     // case "LEAPMOTOR":
     //   return config.blip.leapmotorAuthKey;
