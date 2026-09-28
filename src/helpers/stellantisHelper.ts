@@ -2,14 +2,18 @@ import { ContactData } from "../types/stellantis.js";
 import { FormattedAudienceContact } from "../types/audience.js";
 
 export function formatAudience(reservations: ContactData[]): FormattedAudienceContact[] {
-  return reservations
+  const audience = new Map<string, FormattedAudienceContact>();
+
+  reservations
     .filter(({ telefono }) => telefono && telefono != "--")
-    .map(({ nombre, apellido, telefono }) => {
-      const name = formatName(`${nombre} ${apellido}`)
+    .forEach(({ nombre, apellido, telefono }) => {
+      const name = formatName((nombre == apellido) ? nombre : `${nombre} ${apellido}`);
       const phone = formatPhone(telefono);
 
-      return { name, phone };
+      if (!audience.has(phone)) audience.set(phone, { name, phone });
     });
+
+  return [...audience.values()];
 }
 
 export function formatName(name: string) {
@@ -53,7 +57,8 @@ export function formatDate(isoString: string) {
       .toISOString()
       .split("T")[0]
       .split("-")
-      .reverse();
+      .reverse()
+      .join("/");
   } catch (_) {
     return isoString;
   }
