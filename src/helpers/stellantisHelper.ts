@@ -44,7 +44,7 @@ export function normalizeToUpperCase(value: string) {
     return String(value || "")
       .trim()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Z]/gi, "") // after NFD, accents are separate chars and get removed too
       .toUpperCase();
   } catch (_) {
     return value;
