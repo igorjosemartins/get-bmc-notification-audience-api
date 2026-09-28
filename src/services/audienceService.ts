@@ -2,6 +2,7 @@ import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { getOptOutContacts } from "./blipService.js";
 import { Brand } from "../types/audience.js";
+import { IsoDateString } from "../types/stellantis.js";
 
 export async function getEventAvailableDates(eventId: number) {
   const { data } = await getEventSubscribers(eventId);
@@ -11,14 +12,16 @@ export async function getEventAvailableDates(eventId: number) {
   return uniqueDates.map(fecha => ({ isoDate: fecha, formattedDate: formatDate(fecha) }));
 }
 
-export async function getAudienceByEvent(eventId: number) {
+export async function getAudienceByEvent(eventId: number, isoDate: IsoDateString) {
   const { data } = await getEventSubscribers(eventId);
 
-  return formatAudience(data);
+  const date = new Date(isoDate).getTime();
+
+  return formatAudience(data.filter(({ fecha }) => new Date(fecha).getTime() === date));
 }
 
-export async function getAudienceByEventFilteredByOptOut(eventId: number, brand: Brand) {
-  const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId), getOptOutPhones(brand)]);
+export async function getAudienceByEventFilteredByOptOut(eventId: number, isoDate: IsoDateString, brand: Brand) {
+  const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId, isoDate), getOptOutPhones(brand)]);
   
   return audience.filter(({ phone }) => !optOutPhones.has(phone));
 }
@@ -50,7 +53,8 @@ async function getOptOutPhones(brand: Brand) {
 }
 
 async function getEventSubscribersPhones(eventId: number) {
-  const subscribers = await getAudienceByEvent(eventId);
+  const { data } = await getEventSubscribers(eventId);
+  const subscribers = formatAudience(data);
 
   return new Set(subscribers.map(({ phone }) => phone));
 }

@@ -11,9 +11,9 @@ export async function getAudienceController(rawQuery: unknown) {
 
   switch (query.notificationType) {
     case "confirmacion":
-      return await getAudienceByEvent(query.eventId);
+      return await getAudienceByEvent(query.eventId, query.isoDate);
     case "beneficio":
-      return await getAudienceByEventFilteredByOptOut(query.eventId, query.brand);
+      return await getAudienceByEventFilteredByOptOut(query.eventId, query.isoDate, query.brand);
     case "convocatoria":
       return await getAudienceByBrand(query.eventId, query.brand, query.provinces);
   }

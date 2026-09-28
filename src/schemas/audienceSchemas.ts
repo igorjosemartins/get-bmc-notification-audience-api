@@ -2,12 +2,18 @@ import { z } from "zod";
 import { normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { BadRequestError } from "../helpers/httpErrors.js";
 import { BRANDS, Brand } from "../types/audience.js";
+import { IsoDateString } from "../types/stellantis.js";
 
 const listOf = (values: readonly string[]) => values.map(value => `'${value}'`).join(", ");
 
 const requiredString = z.string({ error: issue => (issue.input === undefined ? "is mandatory" : "must be a string") });
 
 const eventId = requiredString.regex(/^\d+$/, "must be a positive integer").transform(Number);
+
+// Same format as the Stellantis `fecha` (and the `isoDate` returned by /audience-available-dates)
+const isoDate = requiredString
+  .pipe(z.iso.datetime({ error: "must be an ISO 8601 UTC date, e.g. '2026-09-29T22:00:00.000Z'" }))
+  .transform(value => value as IsoDateString);
 
 // Case and accent insensitive match, returning the canonical name (e.g. "citroen" -> "Citroën")
 const brand = requiredString.transform((value, ctx) => {
@@ -36,8 +42,9 @@ const NOTIFICATION_TYPES = ["confirmacion", "beneficio", "convocatoria"] as cons
 export const audienceQuerySchema = z.discriminatedUnion(
   "notificationType",
   [
-    z.object({ notificationType: z.literal("confirmacion"), eventId }),
-    z.object({ notificationType: z.literal("beneficio"), eventId, brand }),
+    z.object({ notificationType: z.literal("confirmacion"), eventId, isoDate }),
+    z.object({ notificationType: z.literal("beneficio"), eventId, isoDate, brand }),
+    // No isoDate: convocatoria excludes every subscriber of the event, whatever the date
     z.object({ notificationType: z.literal("convocatoria"), eventId, brand, provinces }),
   ],
   // Here `issue.input` is the whole query, not the notificationType value
