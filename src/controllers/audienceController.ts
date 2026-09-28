@@ -5,6 +5,7 @@ import {
   getEventAvailableDates,
 } from "../services/audienceService.js";
 import { normalizeToUpperCase } from "../helpers/stellantisHelper.js";
+import { BadRequestError } from "../helpers/httpErrors.js";
 import {
   BRANDS,
   Brand,
@@ -12,13 +13,6 @@ import {
   EventAvailableDatesQuerystring,
   AudienceQueryString,
 } from "../types/audience.js";
-
-// Fastify uses `statusCode` and `code` to build the error response:
-// { statusCode: 400, code: "INVALID_QUERY_PARAMS", error: "Bad Request", message: "..." }
-class BadRequestError extends Error {
-  statusCode = 400;
-  code = "INVALID_QUERY_PARAMS";
-}
 
 const handlers = {
   confirmacion: getConfirmacionAudienceController,

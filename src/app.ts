@@ -1,9 +1,14 @@
 import Fastify from "fastify";
+import cors from "@fastify/cors";
 import { audienceRoutes } from "./routes/audience.js";
 import { logger, truncateBody } from "./logger.js";
+import { config } from "./config.js";
+import { googleAuth } from "./hooks/googleAuth.js";
 
 export function buildApp() {
   const app = Fastify({ loggerInstance: logger });
+
+  app.register(cors, { origin: config.corsOrigins, methods: ["GET"], allowedHeaders: ["Authorization"] });
 
   // Response bodies contain contacts' personal data, so they are only logged with LOG_LEVEL=debug
   app.addHook("onSend", async (request, reply, payload) => {
@@ -13,7 +18,12 @@ export function buildApp() {
   });
 
   app.get("/health", async () => ({ status: "ok" }));
-  app.register(audienceRoutes);
+
+  // Routes registered here require a Google login; the hook runs after CORS, so 401/403 still carry CORS headers
+  app.register(async protectedRoutes => {
+    protectedRoutes.addHook("onRequest", googleAuth);
+    protectedRoutes.register(audienceRoutes);
+  });
 
   return app;
 }

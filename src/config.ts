@@ -15,6 +15,12 @@ export const config = {
     file: process.env.LOG_FILE ?? "logs/api.log",
     bodyMaxLength: Number(process.env.LOG_BODY_MAX_LENGTH ?? 5000),
   },
+  google: {
+    clientId: requireEnv("GOOGLE_CLIENT_ID"),
+    allowedDomain: requireEnv("GOOGLE_ALLOWED_DOMAIN"),
+  },
+  // Comma separated list of front-end origins allowed to call the API
+  corsOrigins: (process.env.CORS_ORIGINS ?? "").split(",").map(origin => origin.trim()).filter(Boolean),
   stellantis: {
     baseUrl: requireEnv("STELLANTIS_BASE_URL"),
     authKey: requireEnv("STELLANTIS_AUTH_KEY"),
