@@ -8,10 +8,12 @@ import { googleAuth } from "./hooks/googleAuth.js";
 export function buildApp() {
   const app = Fastify({ loggerInstance: logger });
 
+  if (config.auth.devBypassEmail) logger.warn(`Google login disabled (AUTH_DEV_BYPASS_EMAIL): every request runs as '${config.auth.devBypassEmail}'`);
+
   app.register(cors, { origin: config.corsOrigins, methods: ["GET"], allowedHeaders: ["Authorization"] });
 
   // Response bodies contain contacts' personal data, so they are only logged with LOG_LEVEL=debug
-  app.addHook("onSend", async (request, reply, payload) => {
+  app.addHook("onSend", async (request, _, payload) => {
     if (logger.isLevelEnabled("debug")) request.log.debug({ responseBody: truncateBody(payload) }, "response body");
 
     return payload;

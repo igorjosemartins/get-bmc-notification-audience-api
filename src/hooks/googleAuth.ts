@@ -13,6 +13,8 @@ const googleClient = new OAuth2Client();
 
 // Expects the Google ID token sent by the front as `Authorization: Bearer <token>`
 export async function googleAuth(request: FastifyRequest, reply: FastifyReply) {
+  if (config.auth.devBypassEmail) return setUser(request, reply, { email: config.auth.devBypassEmail });
+
   const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
 
   if (!token) throw new UnauthorizedError("Missing 'Authorization: Bearer <Google ID token>' header.");
@@ -33,7 +35,11 @@ export async function googleAuth(request: FastifyRequest, reply: FastifyReply) {
     throw new ForbiddenError(`Only '@${config.google.allowedDomain}' accounts are allowed.`);
   }
 
-  request.user = { email: payload.email, name: payload.name };
+  setUser(request, reply, { email: payload.email, name: payload.name });
+}
+
+function setUser(request: FastifyRequest, reply: FastifyReply, user: NonNullable<FastifyRequest["user"]>) {
+  request.user = user;
   // Fastify logs errors and "request completed" through reply.log, so both get the user
-  request.log = reply.log = request.log.child({ user: payload.email });
+  request.log = reply.log = request.log.child({ user: user.email });
 }
