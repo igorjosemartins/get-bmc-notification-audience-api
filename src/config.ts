@@ -10,6 +10,11 @@ function requireEnv(name: string): string {
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
+  log: {
+    level: process.env.LOG_LEVEL ?? "info",
+    file: process.env.LOG_FILE ?? "logs/api.log",
+    bodyMaxLength: Number(process.env.LOG_BODY_MAX_LENGTH ?? 5000),
+  },
   stellantis: {
     baseUrl: requireEnv("STELLANTIS_BASE_URL"),
     authKey: requireEnv("STELLANTIS_AUTH_KEY"),
