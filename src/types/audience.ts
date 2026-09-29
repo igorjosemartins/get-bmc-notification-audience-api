@@ -7,10 +7,11 @@ export type FormattedAudienceContact = {
   phone: string;
 };
 
+// Why a contact was left out of the audience
+export type ExclusionReason = "optOut" | "subscribed";
+
 export type AudienceResult = {
   data: FormattedAudienceContact[];
-  // Contacts removed from the audience for being in the brand opt-out, only for the types that filter by opt-out
-  optOuts?: FormattedAudienceContact[];
-  // Contacts removed from the audience for being already subscribed to the event, only for `convocatoria`
-  subscribers?: FormattedAudienceContact[];
+  // Contacts removed from the audience, by reason. Only for the types that filter them out
+  excluded?: Partial<Record<ExclusionReason, FormattedAudienceContact[]>>;
 };

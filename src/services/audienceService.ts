@@ -23,9 +23,9 @@ export async function getAudienceByEvent(eventId: number, isoDate: IsoDateString
 export async function getAudienceByEventFilteredByOptOut(eventId: number, isoDate: IsoDateString, brand: Brand) {
   const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId, isoDate), getOptOutPhones(brand)]);
 
-  const [data, optOuts] = partitionByPhones(audience, optOutPhones);
+  const [data, optOut] = partitionByPhones(audience, optOutPhones);
 
-  return { data, optOuts };
+  return { data, excluded: { optOut } };
 }
 
 export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString, brand: Brand, provinces?: string[]) {
@@ -45,11 +45,11 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
     getEventSubscribersPhones(eventId, isoDate),
   ]);
 
-  // Opt-out is checked first, so a subscriber in opt-out is returned only in `optOuts`
-  const [notOptedOut, optOuts] = partitionByPhones(formatAudience(filteredData), optOutPhones);
-  const [data, subscribers] = partitionByPhones(notOptedOut, subscriberPhones);
+  // Opt-out is checked first, so a subscriber in opt-out is excluded only as `optOut`
+  const [notOptedOut, optOut] = partitionByPhones(formatAudience(filteredData), optOutPhones);
+  const [data, subscribed] = partitionByPhones(notOptedOut, subscriberPhones);
 
-  return { data, optOuts, subscribers };
+  return { data, excluded: { optOut, subscribed } };
 }
 
 // Splits the audience into [contacts kept, contacts whose phone is in `phones`]
