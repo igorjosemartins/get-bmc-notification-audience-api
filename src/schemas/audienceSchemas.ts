@@ -39,6 +39,18 @@ const provinces = z
 // Each notification type declares only the params it uses; any other param is ignored
 const NOTIFICATION_TYPES = ["confirmacion", "beneficio", "convocatoria"] as const;
 
+// Types whose audience is sent in the POST /audience body instead of fetched from Stellantis
+const BODY_NOTIFICATION_TYPES = ["lanzamiento"] as const;
+
+export const MAX_USER_IDS = 200_000;
+
+// Here `issue.input` is the whole query (or body), not the notificationType value
+const notificationTypeError = (types: readonly string[]) => (issue: { input?: unknown }) => {
+  const value = (issue.input as { notificationType?: unknown } | undefined)?.notificationType;
+
+  return `${value === undefined ? "is mandatory" : `'${value}' is invalid`}, expected one of: ${listOf(types)}`;
+};
+
 export const audienceQuerySchema = z.discriminatedUnion(
   "notificationType",
   [
@@ -46,25 +58,43 @@ export const audienceQuerySchema = z.discriminatedUnion(
     z.object({ notificationType: z.literal("beneficio"), eventId, isoDate, brand }),
     z.object({ notificationType: z.literal("convocatoria"), eventId, isoDate, brand, provinces }),
   ],
-  // Here `issue.input` is the whole query, not the notificationType value
-  {
-    error: issue => {
-      const value = (issue.input as { notificationType?: unknown } | undefined)?.notificationType;
+  { error: notificationTypeError(NOTIFICATION_TYPES) },
+);
 
-      return `${value === undefined ? "is mandatory" : `'${value}' is invalid`}, expected one of: ${listOf(NOTIFICATION_TYPES)}`;
-    },
-  },
+// Raw values of the report's UserId column; empty or invalid values are returned in `excluded.invalid`
+const userIds = z
+  .array(z.string({ error: "must be a string" }), {
+    error: issue => (issue.input === undefined ? "is mandatory" : "must be a list of strings"),
+  })
+  .min(1, "must have at least one item")
+  .max(MAX_USER_IDS, `must have at most ${MAX_USER_IDS} items`);
+
+export const audienceBodySchema = z.discriminatedUnion(
+  "notificationType",
+  [z.object({ notificationType: z.literal("lanzamiento"), brand, userIds })],
+  { error: notificationTypeError(BODY_NOTIFICATION_TYPES) },
 );
 
 export const eventAvailableDatesQuerySchema = z.object({ eventId });
 
 export function parseQuery<T extends z.ZodType>(schema: T, query: unknown): z.output<T> {
-  const result = schema.safeParse(query);
+  return parse(schema, query, "Invalid query params", "INVALID_QUERY_PARAMS");
+}
+
+export function parseBody<T extends z.ZodType>(schema: T, body: unknown): z.output<T> {
+  return parse(schema, body ?? {}, "Invalid body", "INVALID_BODY");
+}
+
+function parse<T extends z.ZodType>(schema: T, input: unknown, prefix: string, code: BadRequestError["code"]): z.output<T> {
+  const result = schema.safeParse(input);
 
   if (!result.success) {
-    const issues = result.error.issues.map(issue => `'${issue.path.join(".")}' ${issue.message}`);
+    // Only the first issue of each field: a list with thousands of bad items would give a huge message
+    const issues = result.error.issues
+      .filter((issue, i, all) => all.findIndex(other => other.path[0] === issue.path[0]) === i)
+      .map(issue => `'${issue.path.join(".")}' ${issue.message}`);
 
-    throw new BadRequestError(`Invalid query params: ${issues.join("; ")}.`);
+    throw new BadRequestError(`${prefix}: ${issues.join("; ")}.`, code);
   }
 
   return result.data;

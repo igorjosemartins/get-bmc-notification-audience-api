@@ -10,7 +10,8 @@ export function buildApp() {
 
   if (config.auth.devBypassEmail) logger.warn(`Google login disabled (AUTH_DEV_BYPASS_EMAIL): every request runs as '${config.auth.devBypassEmail}'`);
 
-  app.register(cors, { origin: config.corsOrigins, methods: ["GET"], allowedHeaders: ["Authorization"] });
+  // POST /audience (lanzamiento) sends JSON, so the browser sends a preflight OPTIONS with Content-Type first
+  app.register(cors, { origin: config.corsOrigins, methods: ["GET", "POST"], allowedHeaders: ["Authorization", "Content-Type"] });
 
   // Response bodies contain contacts' personal data, so they are only logged with LOG_LEVEL=debug
   app.addHook("onSend", async (request, _, payload) => {

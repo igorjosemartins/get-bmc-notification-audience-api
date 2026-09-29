@@ -32,6 +32,14 @@ export function filterContactsInOptOutTracking(trackings: Tracking[]): string[] 
   });
 }
 
+// "554812345678@wa.gw.msging.net" -> "+554812345678" (the number already has the country code).
+// Anything else (empty, another channel, non-digits) returns null
+export function getPhoneFromUserId(userId: string) {
+  const match = String(userId ?? "").trim().match(/^(\d{8,15})@wa\.gw\.msging\.net$/i);
+
+  return match ? `+${match[1]}` : null;
+}
+
 export function getDate(days = 0) {
   const date = new Date();
   

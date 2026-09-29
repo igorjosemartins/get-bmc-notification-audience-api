@@ -64,7 +64,7 @@ Authorization: Bearer <ID token>
 
 O hook `hooks/googleAuth.ts` valida a assinatura, a expiração (o token dura 1 hora) e o `audience` (`GOOGLE_CLIENT_ID`), e só aceita contas verificadas do Google Workspace cujo `hd` seja o `GOOGLE_ALLOWED_DOMAIN`. O e-mail do usuário fica em `request.user` e em todas as linhas de log da requisição.
 
-O CORS (`@fastify/cors`) libera `GET` com o header `Authorization` para as origens de `CORS_ORIGINS`. O hook de login roda depois do CORS, então as respostas 401/403 também levam os headers CORS.
+O CORS (`@fastify/cors`) libera `GET` e `POST` com os headers `Authorization` e `Content-Type` para as origens de `CORS_ORIGINS`. O hook de login roda depois do CORS, então as respostas 401/403 também levam os headers CORS.
 
 ## Endpoints
 
@@ -128,6 +128,27 @@ Nos tipos que aplicam filtros, a resposta também traz `excluded`, com os contat
 
 O opt-out é verificado primeiro, então cada contato aparece em um único motivo. O `confirmacion` não traz o campo.
 
+### `POST /audience`
+
+Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` vai no body JSON. Hoje só o `lanzamiento`:
+
+| `notificationType` | Regra | Obrigatórios |
+|---|---|---|
+| `lanzamiento` | Telefones da coluna `UserId` do relatório da Blip, menos inválidos, duplicatas e opt-outs da marca | `brand`, `userIds` |
+
+```json
+{ "notificationType": "lanzamiento", "brand": "Fiat", "userIds": ["554812345678@wa.gw.msging.net", "..."] }
+```
+
+- O front faz o parse do CSV (separado por `|`, colunas `DataHora|Data|BotId|UserId|Category|Action|Extras`) e envia só os valores brutos da coluna `UserId`. O recorte do relatório (evento + 90 dias) já vem feito.
+- `userIds`: de 1 a `MAX_USER_IDS` (200.000) strings. O body da rota aceita até 10 MB (`AUDIENCE_BODY_LIMIT` em `routes/audience.ts`), acima do 1 MB padrão do Fastify.
+- `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e põe `+` na frente, sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
+- A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome. O `excluded` sempre traz:
+  - `invalid`: `{ userId }` como foi enviado, para valores vazios, de outro canal ou sem só dígitos;
+  - `duplicate`: `{ phone }` para cada repetição (a primeira ocorrência fica em `data` ou `optOut`);
+  - `optOut`: `{ phone }` em opt-out na marca.
+- A ordem é inválido → duplicata → opt-out, e cada item de `userIds` cai em um único lugar, então as contagens somam o total enviado.
+
 ### Erros
 
 Todos seguem o formato padrão do Fastify:
@@ -137,7 +158,9 @@ Todos seguem o formato padrão do Fastify:
 
 | `statusCode` | `code` | Quando |
 |---|---|---|
-| 400 | `INVALID_QUERY_PARAMS` | Query inválida. O `message` lista todos os problemas, separados por `;` |
+| 400 | `INVALID_QUERY_PARAMS` | Query inválida. O `message` lista um problema por parâmetro, separados por `;` |
+| 400 | `INVALID_BODY` | Body inválido no `POST /audience`. Mesmo formato; em listas, só o primeiro item com problema (ex.: `'userIds.3' must be a string`) |
+| 400 / 413 / 415 | `FST_ERR_CTP_*` | Do próprio Fastify: JSON inválido (400), body acima de 10 MB (413) ou sem `Content-Type: application/json` (415) |
 | 401 | `UNAUTHORIZED` | Token ausente, inválido ou expirado |
 | 403 | `FORBIDDEN` | Conta fora do `GOOGLE_ALLOWED_DOMAIN` |
 | 500 | — | Falha na Stellantis ou na Blip, ou erro interno (detalhes no log) |
@@ -152,8 +175,8 @@ src/
 ├── logger.ts          # logger (pino): terminal + arquivo
 ├── hooks/             # googleAuth: valida o ID token do Google
 ├── routes/            # só a ligação HTTP: path → controller → { length, data }
-├── controllers/       # valida a query e escolhe o service pelo notificationType
-├── schemas/           # schemas Zod dos query params
+├── controllers/       # valida a query (ou o body) e escolhe o service pelo notificationType
+├── schemas/           # schemas Zod dos query params e do body
 ├── services/          # regras de negócio (montar e filtrar a audiência, opt-outs)
 ├── clients/           # chamadas HTTP à Stellantis e à Blip
 ├── helpers/           # formatação (nome, telefone, datas), erros HTTP, chaves por marca
@@ -165,8 +188,8 @@ Uma requisição passa por: `hooks/googleAuth` → `routes` → `controllers` (v
 ## Como estender
 
 **Novo tipo de notificação:**
-1. Em `schemas/audienceSchemas.ts`, adicione um `z.object` com o novo `notificationType` ao `audienceQuerySchema` (e o nome em `NOTIFICATION_TYPES`).
-2. Em `controllers/audienceController.ts`, adicione o `case` chamando o service.
+1. Em `schemas/audienceSchemas.ts`, adicione um `z.object` com o novo `notificationType` ao `audienceQuerySchema` (e o nome em `NOTIFICATION_TYPES`). Se a base vier no body, como o `lanzamiento`, use o `audienceBodySchema` (e `BODY_NOTIFICATION_TYPES`).
+2. Em `controllers/audienceController.ts`, adicione o `case` chamando o service (`getAudienceController` para o `GET`, `postAudienceController` para o `POST`). Um motivo de exclusão novo entra em `ExclusionReason` (`types/audience.ts`).
 3. Em `services/audienceService.ts`, implemente a regra.
 4. Documente o tipo na seção [Endpoints](#endpoints) deste README.
 

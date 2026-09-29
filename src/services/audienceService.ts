@@ -1,7 +1,8 @@
 import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient.js";
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { getOptOutContacts } from "./blipService.js";
-import { Brand, FormattedAudienceContact } from "../types/audience.js";
+import { getPhoneFromUserId } from "../helpers/blipHelper.js";
+import { AudienceResult, Brand, FormattedAudienceContact, InvalidUserId, PhoneContact } from "../types/audience.js";
 import { IsoDateString } from "../types/stellantis.js";
 
 export async function getEventAvailableDates(eventId: number) {
@@ -50,6 +51,32 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
   const [data, subscribed] = partitionByPhones(notOptedOut, subscriberPhones);
 
   return { data, excluded: { optOut, subscribed } };
+}
+
+// lanzamiento: the audience comes from the report's UserId column. Each item ends up in exactly one list,
+// so data + every excluded list add up to userIds.length
+export async function getAudienceFromUserIds(userIds: string[], brand: Brand): Promise<AudienceResult<PhoneContact>> {
+  const optOutPhones = await getOptOutPhones(brand);
+
+  const seen = new Set<string>();
+  const data: PhoneContact[] = [];
+  const optOut: PhoneContact[] = [];
+  const duplicate: PhoneContact[] = [];
+  const invalid: InvalidUserId[] = [];
+
+  userIds.forEach(userId => {
+    const phone = getPhoneFromUserId(userId);
+
+    if (!phone) return invalid.push({ userId });
+
+    // The first occurrence stays (in data or optOut); every repetition goes to duplicate
+    if (seen.has(phone)) return duplicate.push({ phone });
+
+    seen.add(phone);
+    (optOutPhones.has(phone) ? optOut : data).push({ phone });
+  });
+
+  return { data, excluded: { optOut, duplicate, invalid } };
 }
 
 // Splits the audience into [contacts kept, contacts whose phone is in `phones`]

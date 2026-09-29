@@ -7,11 +7,21 @@ export type FormattedAudienceContact = {
   phone: string;
 };
 
-// Why a contact was left out of the audience
-export type ExclusionReason = "optOut" | "subscribed";
+// lanzamiento audiences have no name, only the phone
+export type PhoneContact = {
+  phone: string;
+};
 
-export type AudienceResult = {
-  data: FormattedAudienceContact[];
+// A lanzamiento UserId with no valid WhatsApp phone, returned as it was sent
+export type InvalidUserId = {
+  userId: string;
+};
+
+// Why a contact was left out of the audience
+export type ExclusionReason = "optOut" | "subscribed" | "duplicate" | "invalid";
+
+export type AudienceResult<T = FormattedAudienceContact> = {
+  data: T[];
   // Contacts removed from the audience, by reason. Only for the types that filter them out
-  excluded?: Partial<Record<ExclusionReason, FormattedAudienceContact[]>>;
+  excluded?: Partial<Record<ExclusionReason, (T | InvalidUserId)[]>>;
 };
