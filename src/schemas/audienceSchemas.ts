@@ -61,7 +61,7 @@ export const audienceQuerySchema = z.discriminatedUnion(
   { error: notificationTypeError(NOTIFICATION_TYPES) },
 );
 
-// Raw values of the report's UserId column; empty or invalid values are returned in `excluded.invalid`
+// Raw values of the report's UserId column; empty or invalid values are discarded by the service
 const userIds = z
   .array(z.string({ error: "must be a string" }), {
     error: issue => (issue.input === undefined ? "is mandatory" : "must be a list of strings"),

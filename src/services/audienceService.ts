@@ -2,7 +2,7 @@ import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { getOptOutContacts } from "./blipService.js";
 import { getPhoneFromUserId } from "../helpers/blipHelper.js";
-import { AudienceResult, Brand, FormattedAudienceContact, InvalidUserId, PhoneContact } from "../types/audience.js";
+import { AudienceResult, Brand, PhoneContact } from "../types/audience.js";
 import { IsoDateString } from "../types/stellantis.js";
 
 export async function getEventAvailableDates(eventId: number) {
@@ -53,36 +53,21 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
   return { data, excluded: { optOut, subscribed } };
 }
 
-// lanzamiento: the audience comes from the report's UserId column. Each item ends up in exactly one list,
-// so data + every excluded list add up to userIds.length
+// lanzamiento: the audience comes from the report's UserId column. Invalid UserIds (e.g. empty) and
+// repeated phones are silently discarded; only the opt-outs are returned as excluded
 export async function getAudienceFromUserIds(userIds: string[], brand: Brand): Promise<AudienceResult<PhoneContact>> {
   const optOutPhones = await getOptOutPhones(brand);
 
-  const seen = new Set<string>();
-  const data: PhoneContact[] = [];
-  const optOut: PhoneContact[] = [];
-  const duplicate: PhoneContact[] = [];
-  const invalid: InvalidUserId[] = [];
+  const phones = new Set(userIds.map(getPhoneFromUserId).filter(phone => phone !== null));
+  const [data, optOut] = partitionByPhones([...phones].map(phone => ({ phone })), optOutPhones);
 
-  userIds.forEach(userId => {
-    const phone = getPhoneFromUserId(userId);
-
-    if (!phone) return invalid.push({ userId });
-
-    // The first occurrence stays (in data or optOut); every repetition goes to duplicate
-    if (seen.has(phone)) return duplicate.push({ phone });
-
-    seen.add(phone);
-    (optOutPhones.has(phone) ? optOut : data).push({ phone });
-  });
-
-  return { data, excluded: { optOut, duplicate, invalid } };
+  return { data, excluded: { optOut } };
 }
 
 // Splits the audience into [contacts kept, contacts whose phone is in `phones`]
-function partitionByPhones(audience: FormattedAudienceContact[], phones: Set<string>) {
-  const kept: FormattedAudienceContact[] = [];
-  const removed: FormattedAudienceContact[] = [];
+function partitionByPhones<T extends PhoneContact>(audience: T[], phones: Set<string>) {
+  const kept: T[] = [];
+  const removed: T[] = [];
 
   audience.forEach(contact => (phones.has(contact.phone) ? removed : kept).push(contact));
 

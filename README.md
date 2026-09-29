@@ -143,11 +143,8 @@ Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` 
 - O front faz o parse do CSV (separado por `|`, colunas `DataHora|Data|BotId|UserId|Category|Action|Extras`) e envia só os valores brutos da coluna `UserId`. O recorte do relatório (evento + 90 dias) já vem feito.
 - `userIds`: de 1 a `MAX_USER_IDS` (200.000) strings. O body da rota aceita até 10 MB (`AUDIENCE_BODY_LIMIT` em `routes/audience.ts`), acima do 1 MB padrão do Fastify.
 - `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e põe `+` na frente, sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
-- A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome. O `excluded` sempre traz:
-  - `invalid`: `{ userId }` como foi enviado, para valores vazios, de outro canal ou sem só dígitos;
-  - `duplicate`: `{ phone }` para cada repetição (a primeira ocorrência fica em `data` ou `optOut`);
-  - `optOut`: `{ phone }` em opt-out na marca.
-- A ordem é inválido → duplicata → opt-out, e cada item de `userIds` cai em um único lugar, então as contagens somam o total enviado.
+- A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome.
+- Valores inválidos (vazios, de outro canal ou sem só dígitos) e telefones repetidos são descartados em silêncio. O `excluded` traz só `optOut`, com os telefones em opt-out na marca.
 
 ### Erros
 
