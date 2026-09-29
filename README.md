@@ -122,6 +122,10 @@ Monta a base de contatos. O `notificationType` define a regra e os parâmetros e
 
 Os opt-outs vêm do tracking "Opt out Notificaciones Activas BMC" da Blip, nos últimos 186 dias (o intervalo máximo da Blip).
 
+Nos tipos que filtram por opt-out (`beneficio` e `convocatoria`), a resposta também traz `optOuts: { length, data }`, com os contatos (`name`, `phone`) que foram removidos da base por estarem em opt-out. O `confirmacion` não traz o campo.
+
+O `convocatoria` também traz `subscribers: { length, data }`, com os membros removidos por já estarem inscritos no evento na data. O opt-out é verificado primeiro, então quem está nos dois casos aparece só em `optOuts`.
+
 ### Erros
 
 Todos seguem o formato padrão do Fastify:

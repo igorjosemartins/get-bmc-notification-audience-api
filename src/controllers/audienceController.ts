@@ -4,14 +4,15 @@ import {
   getAudienceByBrand,
   getEventAvailableDates,
 } from "../services/audienceService.js";
+import { AudienceResult } from "../types/audience.js";
 import { audienceQuerySchema, eventAvailableDatesQuerySchema, parseQuery } from "../schemas/audienceSchemas.js";
 
-export async function getAudienceController(rawQuery: unknown) {
+export async function getAudienceController(rawQuery: unknown): Promise<AudienceResult> {
   const query = parseQuery(audienceQuerySchema, rawQuery);
 
   switch (query.notificationType) {
     case "confirmacion":
-      return await getAudienceByEvent(query.eventId, query.isoDate);
+      return { data: await getAudienceByEvent(query.eventId, query.isoDate) };
     case "beneficio":
       return await getAudienceByEventFilteredByOptOut(query.eventId, query.isoDate, query.brand);
     case "convocatoria":

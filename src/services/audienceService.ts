@@ -1,7 +1,7 @@
 import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient.js";
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { getOptOutContacts } from "./blipService.js";
-import { Brand } from "../types/audience.js";
+import { Brand, FormattedAudienceContact } from "../types/audience.js";
 import { IsoDateString } from "../types/stellantis.js";
 
 export async function getEventAvailableDates(eventId: number) {
@@ -22,16 +22,18 @@ export async function getAudienceByEvent(eventId: number, isoDate: IsoDateString
 
 export async function getAudienceByEventFilteredByOptOut(eventId: number, isoDate: IsoDateString, brand: Brand) {
   const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId, isoDate), getOptOutPhones(brand)]);
-  
-  return audience.filter(({ phone }) => !optOutPhones.has(phone));
+
+  const [data, optOuts] = partitionByPhones(audience, optOutPhones);
+
+  return { data, optOuts };
 }
 
 export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString, brand: Brand, provinces?: string[]) {
-  const { data } = await getClubMembers();
+  const { data: clubMembers } = await getClubMembers();
   const normalizedBrand = normalizeToUpperCase(brand);
   const normalizedPronvices = provinces ? provinces.map(normalizeToUpperCase) : null;
 
-  const filteredData = data.filter(contact => {
+  const filteredData = clubMembers.filter(contact => {
     const contactBrand = normalizeToUpperCase(contact.marca);
     const contactProvince = normalizeToUpperCase(contact.provincia);
 
@@ -43,7 +45,21 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
     getEventSubscribersPhones(eventId, isoDate),
   ]);
 
-  return formatAudience(filteredData).filter(({ phone }) => !optOutPhones.has(phone) && !subscriberPhones.has(phone));
+  // Opt-out is checked first, so a subscriber in opt-out is returned only in `optOuts`
+  const [notOptedOut, optOuts] = partitionByPhones(formatAudience(filteredData), optOutPhones);
+  const [data, subscribers] = partitionByPhones(notOptedOut, subscriberPhones);
+
+  return { data, optOuts, subscribers };
+}
+
+// Splits the audience into [contacts kept, contacts whose phone is in `phones`]
+function partitionByPhones(audience: FormattedAudienceContact[], phones: Set<string>) {
+  const kept: FormattedAudienceContact[] = [];
+  const removed: FormattedAudienceContact[] = [];
+
+  audience.forEach(contact => (phones.has(contact.phone) ? removed : kept).push(contact));
+
+  return [kept, removed] as const;
 }
 
 async function getOptOutPhones(brand: Brand) {
