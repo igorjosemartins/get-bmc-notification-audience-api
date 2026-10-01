@@ -25,11 +25,16 @@ export function getAuthKeyByBrand(brand: Brand) {
 }
 
 export function filterContactsInOptOutTracking(trackings: Tracking[]): string[] {
-  return trackings.map(t => {
-    // action: 28/07/2026 17:46:01 | stellantis_arg_peugeot_peugeotlions_bmc_beneficio_00 | Peugeot | 29/07/2026 10:01:18 | 5491165633136 | 5491165633136@wa.gw.msging.net | Cancelar
-    const phone = t.action.split(" | ")[4];
-    return `+${phone}`;
-  });
+  return trackings
+    .map(t => {
+      // action: 28/07/2026 17:46:01 | stellantis_arg_peugeot_peugeotlions_bmc_beneficio_00 | Peugeot | 29/07/2026 10:01:18 | 5491165633136 | 5491165633136@wa.gw.msging.net | Cancelar
+      const fields = t.action.split("|").map(field => field.trim());
+      const phone = fields[4];
+
+      // Some trackings come with the phone field empty, so the number is taken from the UserId field
+      return /^\d+$/.test(phone ?? "") ? `+${phone}` : getPhoneFromUserId(fields[5] ?? "");
+    })
+    .filter(phone => phone !== null);
 }
 
 // "554812345678@wa.gw.msging.net" -> "+554812345678" (the number already has the country code).
