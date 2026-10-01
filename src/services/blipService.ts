@@ -9,7 +9,9 @@ export async function getOptOutContacts(brand: Brand) {
   const category = encodeURIComponent("Opt out Notificaciones Activas BMC");
   const authKey = getAuthKeyByBrand(brand);
 
-  const startDate = getDate(-186); // Blip maximum interval for trackings is 186 days
+  // Blip says "maximum allowed days is 186", but in practice it accepts endDate - startDate up to 187 days
+  // (both dates inclusive) and rejects 188, so this is the longest window it allows
+  const startDate = getDate(-187);
   const endDate = getDate();
 
   const trackings: Tracking[] = [];
@@ -25,5 +27,7 @@ export async function getOptOutContacts(brand: Brand) {
     if (resource.items.length < PAGE_SIZE) break;
   }
 
-  return filterContactsInOptOutTracking(trackings);
+  // A contact who opted out more than once has one tracking per opt-out; each phone is returned once,
+  // in the order of its first tracking
+  return [...new Set(filterContactsInOptOutTracking(trackings))];
 }
