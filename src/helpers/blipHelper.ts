@@ -3,6 +3,11 @@ import { Tracking } from "../types/blip.js";
 import { Brand } from "../types/audience.js";
 import { normalizeToUpperCase } from "./stellantisHelper.js";
 
+// Brands with an active Blip router key in getAuthKeyByBrand; keep both in sync when a key is enabled
+export const BLIP_BRANDS = ["Fiat", "Jeep", "Ram", "Peugeot", "Citroën"] as const satisfies readonly Brand[];
+
+export type BlipBrand = (typeof BLIP_BRANDS)[number];
+
 export function getAuthKeyByBrand(brand: Brand) {
   switch (normalizeToUpperCase(brand)) {
     case "FIAT":

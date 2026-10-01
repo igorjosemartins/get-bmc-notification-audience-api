@@ -1,6 +1,6 @@
 import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient.js";
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
-import { getOptOutContacts } from "./blipService.js";
+import { getOptOutPhones } from "./optOutService.js";
 import { getPhoneFromUserId } from "../helpers/blipHelper.js";
 import { AudienceResult, Brand, PhoneContact } from "../types/audience.js";
 import { IsoDateString } from "../types/stellantis.js";
@@ -22,7 +22,7 @@ export async function getAudienceByEvent(eventId: number, isoDate: IsoDateString
 }
 
 export async function getAudienceByEventFilteredByOptOut(eventId: number, isoDate: IsoDateString, brand: Brand) {
-  const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId, isoDate), getOptOutPhones(brand)]);
+  const [audience, optOutPhones] = await Promise.all([getAudienceByEvent(eventId, isoDate), getOptOutPhoneSet(brand)]);
 
   const [data, optOut] = partitionByPhones(audience, optOutPhones);
 
@@ -42,7 +42,7 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
   });
 
   const [optOutPhones, subscriberPhones] = await Promise.all([
-    getOptOutPhones(brand),
+    getOptOutPhoneSet(brand),
     getEventSubscribersPhones(eventId, isoDate),
   ]);
 
@@ -56,7 +56,7 @@ export async function getAudienceByBrand(eventId: number, isoDate: IsoDateString
 // lanzamiento: the audience comes from the report's UserId column. Invalid UserIds (e.g. empty) and
 // repeated phones are silently discarded; only the opt-outs are returned as excluded
 export async function getAudienceFromUserIds(userIds: string[], brand: Brand): Promise<AudienceResult<PhoneContact>> {
-  const optOutPhones = await getOptOutPhones(brand);
+  const optOutPhones = await getOptOutPhoneSet(brand);
 
   const phones = new Set(userIds.map(getPhoneFromUserId).filter(phone => phone !== null));
   const [data, optOut] = partitionByPhones([...phones].map(phone => ({ phone })), optOutPhones);
@@ -74,10 +74,8 @@ function partitionByPhones<T extends PhoneContact>(audience: T[], phones: Set<st
   return [kept, removed] as const;
 }
 
-async function getOptOutPhones(brand: Brand) {
-  const optOutContacts = await getOptOutContacts(brand);
-
-  return new Set(optOutContacts);
+async function getOptOutPhoneSet(brand: Brand) {
+  return new Set(await getOptOutPhones(brand));
 }
 
 async function getEventSubscribersPhones(eventId: number, isoDate: IsoDateString) {

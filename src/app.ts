@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { audienceRoutes } from "./routes/audience.js";
+import { optOutRoutes } from "./routes/optOut.js";
 import { logger, truncateBody } from "./logger.js";
 import { config } from "./config.js";
 import { googleAuth } from "./hooks/googleAuth.js";
@@ -26,6 +27,7 @@ export function buildApp() {
   app.register(async protectedRoutes => {
     protectedRoutes.addHook("onRequest", googleAuth);
     protectedRoutes.register(audienceRoutes);
+    protectedRoutes.register(optOutRoutes);
   });
 
   return app;

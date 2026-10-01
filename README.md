@@ -120,7 +120,7 @@ Monta a base de contatos. O `notificationType` define a regra e os parâmetros e
 - `phone`: `+549` + o número, só dígitos.
 - Contatos sem telefone (ou com `--`) são descartados, e telefones repetidos aparecem uma vez só.
 
-Os opt-outs vêm do tracking "Opt out Notificaciones Activas BMC" da Blip, nos últimos 186 dias (o intervalo máximo da Blip).
+Os opt-outs vêm do tracking "Opt out Notificaciones Activas BMC" da Blip, nos últimos 188 dias (de hoje − 187 até hoje, datas inclusivas). A Blip diz que o máximo é 186 dias, mas na prática aceita `endDate − startDate` de até 187 e recusa 188 ("Interval too long to process"), então essa é a maior janela possível numa consulta.
 
 Nos tipos que aplicam filtros, a resposta também traz `excluded`, com os contatos removidos da base agrupados por motivo, cada um no formato `{ length, data }`:
 - `optOut` (`beneficio` e `convocatoria`): em opt-out na marca.
@@ -145,6 +145,54 @@ Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` 
 - `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e põe `+` na frente, sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
 - A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome.
 - Valores inválidos (vazios, de outro canal ou sem só dígitos) e telefones repetidos são descartados em silêncio. O `excluded` traz só `optOut`, com os telefones em opt-out na marca.
+
+### Opt-outs: fonte atual e fontes específicas
+
+Os opt-outs são lidos em duas camadas, para a fonte poder mudar (hoje o tracking da Blip; no futuro, uma API ligada a um banco) sem perder as rotas da Blip:
+
+| Camada | Arquivo | Funções | Rotas |
+|---|---|---|---|
+| Neutra (fonte atual) | `services/optOutService.ts` | `getOptOutPhones`, `getAllOptOutPhones` | `GET /opt-out`, `GET /opt-out/all` |
+| Blip | `services/blipService.ts` | `getBlipOptOutPhones`, `getAllBlipOptOutPhones` | `GET /opt-out/blip`, `GET /opt-out/blip/all` |
+
+- O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`) usa só a camada neutra. Trocar a fonte é mudar `optOutService.ts`.
+- Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`), as suas rotas (`/opt-out/<fonte>`, `/opt-out/<fonte>/all`) e os seus controllers em `controllers/optOutController.ts`.
+- Hoje a camada neutra só repassa para a Blip, então `/opt-out` e `/opt-out/blip` devolvem o mesmo resultado.
+
+### `GET /opt-out` e `GET /opt-out/blip`
+
+Telefones em opt-out na marca: lista de strings `+<número>`, cada telefone uma vez só (quem pediu opt-out mais de uma vez tem vários trackings), na ordem em que a Blip devolve. `/opt-out` usa a fonte atual; `/opt-out/blip`, sempre a Blip.
+
+| Param | Obrigatório | Formato |
+|---|---|---|
+| `brand` | sim | mesmo do `/audience` |
+
+```json
+{ "length": 2, "data": ["+5491165633136", "+5492614455667"] }
+```
+
+### `GET /opt-out/all` e `GET /opt-out/blip/all`
+
+Sem parâmetros (fonte atual e Blip, respectivamente). Os opt-outs de todas as marcas com chave da Blip ativa (`BLIP_BRANDS` em `helpers/blipHelper.ts`: Fiat, Jeep, Ram, Peugeot e Citroën), buscados em paralelo. Cada marca vem no mesmo formato do `/opt-out`; o `length` da raiz é o número de marcas. Se a Blip falhar em qualquer marca, a rota toda responde 500.
+
+```json
+{
+  "length": 5,
+  "data": {
+    "Fiat":    { "length": 2, "data": ["+5491165633136", "+5492614455667"] },
+    "Jeep":    { "length": 0, "data": [] },
+    "Ram":     { "length": 0, "data": [] },
+    "Peugeot": { "length": 0, "data": [] },
+    "Citroën": { "length": 0, "data": [] }
+  }
+}
+```
+
+Ao ativar a chave de uma marca nova em `getAuthKeyByBrand`, adicione-a também em `BLIP_BRANDS`.
+
+### Como os opt-outs são lidos da Blip
+
+`getBlipOptOutPhones` pagina o tracking com `$skip`/`$take` (500 por página) até vir uma página incompleta. Os parâmetros precisam do `$`: sem ele a Blip os ignora e devolve só os 20 primeiros. O telefone sai do 5º campo do `action`; quando ele vem vazio, é lido do 6º (`<número>@wa.gw.msging.net`), e trackings sem nenhum dos dois são descartados.
 
 ### Erros
 
@@ -172,8 +220,8 @@ src/
 ├── logger.ts          # logger (pino): terminal + arquivo
 ├── hooks/             # googleAuth: valida o ID token do Google
 ├── routes/            # só a ligação HTTP: path → controller → { length, data }
-├── controllers/       # valida a query (ou o body) e escolhe o service pelo notificationType
-├── schemas/           # schemas Zod dos query params e do body
+├── controllers/       # valida a query (ou o body) e chama o service (no /audience, escolhido pelo notificationType)
+├── schemas/           # schemas Zod dos query params e do body (audienceSchemas, optOutSchemas)
 ├── services/          # regras de negócio (montar e filtrar a audiência, opt-outs)
 ├── clients/           # chamadas HTTP à Stellantis e à Blip
 ├── helpers/           # formatação (nome, telefone, datas), erros HTTP, chaves por marca
@@ -193,7 +241,7 @@ Uma requisição passa por: `hooks/googleAuth` → `routes` → `controllers` (v
 **Nova marca:**
 1. Adicione o nome em `BRANDS` (`types/audience.ts`).
 2. Adicione a router key em `config.ts` e no `.env.example`.
-3. Adicione o `case` em `getAuthKeyByBrand` (`helpers/blipHelper.ts`). O valor comparado passa pelo `normalizeToUpperCase`, então fica em maiúsculas, sem acentos e sem espaços (ex.: `"DSAUTOMOBILES"`).
+3. Adicione o `case` em `getAuthKeyByBrand` e o nome em `BLIP_BRANDS` (ambos em `helpers/blipHelper.ts`). O valor comparado passa pelo `normalizeToUpperCase`, então fica em maiúsculas, sem acentos e sem espaços (ex.: `"DSAUTOMOBILES"`).
 
 ## Logs
 

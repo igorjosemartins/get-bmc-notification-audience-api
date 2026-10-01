@@ -16,7 +16,7 @@ const isoDate = requiredString
   .transform(value => value as IsoDateString);
 
 // Case and accent insensitive match, returning the canonical name (e.g. "citroen" -> "Citroën")
-const brand = requiredString.transform((value, ctx) => {
+export const brand = requiredString.transform((value, ctx) => {
   const found = BRANDS.find(b => normalizeToUpperCase(b) === normalizeToUpperCase(value));
 
   if (found) return found as Brand;

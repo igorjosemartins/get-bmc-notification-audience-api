@@ -1,11 +1,11 @@
 import { getEventCounters } from "../clients/blipClient.js";
-import { getAuthKeyByBrand, filterContactsInOptOutTracking, getDate } from "../helpers/blipHelper.js";
+import { getAuthKeyByBrand, filterContactsInOptOutTracking, getDate, BLIP_BRANDS, BlipBrand } from "../helpers/blipHelper.js";
 import { Brand } from "../types/audience.js";
 import { Tracking } from "../types/blip.js";
 
 const PAGE_SIZE = 500;
 
-export async function getOptOutContacts(brand: Brand) {
+export async function getBlipOptOutPhones(brand: Brand) {
   const category = encodeURIComponent("Opt out Notificaciones Activas BMC");
   const authKey = getAuthKeyByBrand(brand);
 
@@ -30,4 +30,11 @@ export async function getOptOutContacts(brand: Brand) {
   // A contact who opted out more than once has one tracking per opt-out; each phone is returned once,
   // in the order of its first tracking
   return [...new Set(filterContactsInOptOutTracking(trackings))];
+}
+
+// Opt-outs of every brand with an active Blip key, fetched in parallel: { Fiat: [...], Jeep: [...], ... }
+export async function getAllBlipOptOutPhones() {
+  const optOuts = await Promise.all(BLIP_BRANDS.map(async brand => [brand, await getBlipOptOutPhones(brand)] as const));
+
+  return Object.fromEntries(optOuts) as Record<BlipBrand, string[]>;
 }
