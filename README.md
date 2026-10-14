@@ -6,7 +6,11 @@ API interna que monta as bases de contatos para as **notificações ativas de Wh
 
 - Node.js 18 ou superior
 - Credenciais da Stellantis e as router keys da Blip de cada marca
-- Uma credencial OAuth do Google (tipo "Aplicativo da Web"), para o login. Localmente, dá para usar o [bypass de desenvolvimento](#rodar-localmente-sem-login-google)
+- Para o login, pelo menos uma das duas formas (ver [Autenticação](#autenticação)):
+  - uma credencial OAuth do Google (tipo "Aplicativo da Web");
+  - o hash da senha compartilhada do [login com senha](#login-com-e-mail-e-senha).
+
+  Localmente, dá para usar o [bypass de desenvolvimento](#rodar-localmente-sem-login).
 
 ## Como rodar
 
@@ -21,6 +25,7 @@ npm run dev            # sobe em http://localhost:3000 com reload automático
 | `npm run dev` | Roda o `src/server.ts` com `tsx`, reiniciando a cada alteração |
 | `npm run build` | Compila o TypeScript para `dist/` |
 | `npm start` | Roda a versão compilada (`dist/server.js`) — é o comando de produção |
+| `npm run hash-password` | Gera uma senha compartilhada aleatória para o login com senha e imprime a senha (uma única vez), o `PASSWORD_LOGIN_HASH` dela e um `SESSION_TOKEN_SECRET` novo para o `.env` |
 
 Para conferir se subiu: `GET http://localhost:3000/health` → `{ "status": "ok" }`.
 
@@ -32,9 +37,14 @@ A API não sobe se faltar alguma variável obrigatória; a mensagem de erro diz 
 |---|---|---|
 | `PORT` | não (`3000`) | Porta HTTP |
 | `NODE_ENV` | não | Use `development` localmente e `production` no deploy |
-| `AUTH_DEV_BYPASS_EMAIL` | não | Desliga o login Google e trata toda requisição como vinda desse e-mail. **Só funciona com `NODE_ENV=development`** |
-| `GOOGLE_CLIENT_ID` | sim\* | Client ID da credencial OAuth (`...apps.googleusercontent.com`). Os ID tokens precisam ter sido emitidos para esse Client ID |
+| `AUTH_DEV_BYPASS_EMAIL` | não | Desliga o login e trata toda requisição como vinda desse e-mail. **Só funciona com `NODE_ENV=development`** |
+| `GOOGLE_CLIENT_ID` | sim\* | Client ID da credencial OAuth (`...apps.googleusercontent.com`). Os ID tokens precisam ter sido emitidos para esse Client ID. Vazio: login Google desligado |
 | `GOOGLE_ALLOWED_DOMAIN` | sim\* | Domínio do Google Workspace aceito no login, sem `@` |
+| `PASSWORD_LOGIN_ENABLED` | não (`false`) | `true` liga o login com senha; aí as variáveis `GOOGLE_*` deixam de ser obrigatórias e as três abaixo passam a ser. Só o valor exato `true` liga; qualquer outro (inclusive vazio, `TRUE` ou `1`) deixa desligado |
+| `PASSWORD_LOGIN_HASH` | sim\*\* | Hash da senha compartilhada, gerado por `npm run hash-password` (formato `scrypt:<salt>:<hash>`; a API não sobe com outro formato). Nunca coloque a senha em si |
+| `PASSWORD_LOGIN_EMAIL_DOMAIN` | sim\*\* | Domínio dos e-mails aceitos no login com senha, sem `@` (ex.: `digitalbot.com.br`) |
+| `SESSION_TOKEN_SECRET` | sim\*\* | Segredo (mín. 32 caracteres) que assina os tokens de sessão do login com senha. Gerado pelo `npm run hash-password`. Trocá-lo derruba todas as sessões abertas |
+| `TRUST_PROXY_HOPS` | não (`0`) | Quantos proxies ficam na frente da API (ex.: `1` no Cloud Run), para o limite de tentativas de login enxergar o IP real. Com `0`, usa o IP da conexão. Não ponha um valor maior que o real, senão o IP pode ser forjado pelo `X-Forwarded-For` |
 | `CORS_ORIGINS` | não | Origens autorizadas a chamar a API pelo navegador, separadas por vírgula (ex.: `http://localhost:5173`). Vazia: nenhuma |
 | `LOG_LEVEL` | não (`info`) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` ou `silent` |
 | `LOG_FILE` | não (`logs/api.log`) | Arquivo de log (a pasta é criada automaticamente) |
@@ -43,9 +53,10 @@ A API não sobe se faltar alguma variável obrigatória; a mensagem de erro diz 
 | `BLIP_BASE_URL` | sim | URL da API da Blip |
 | `BLIP_<MARCA>_ROUTER_KEY` | sim | Router key da Blip de cada marca: `FIAT`, `JEEP`, `RAM`, `PEUGEOT`, `CITROEN`, `DS`, `LEAPMOTOR` |
 
-\* Não obrigatórias quando o bypass de desenvolvimento está ativo.
+\* Não obrigatórias quando o login com senha ou o bypass de desenvolvimento está ativo.
+\*\* Obrigatórias quando `PASSWORD_LOGIN_ENABLED=true`.
 
-## Rodar localmente sem login Google
+## Rodar localmente sem login
 
 No `.env`:
 ```env
@@ -57,14 +68,44 @@ A API mostra um aviso ao subir, e as rotas passam a responder sem o header `Auth
 
 ## Autenticação
 
-Toda rota, exceto `/health`, exige um **ID token do Google** no header:
+Toda rota, exceto `/health` e `/auth/login`, exige um token no header:
 ```
-Authorization: Bearer <ID token>
+Authorization: Bearer <token>
 ```
 
-O hook `hooks/googleAuth.ts` valida a assinatura, a expiração (o token dura 1 hora) e o `audience` (`GOOGLE_CLIENT_ID`), e só aceita contas verificadas do Google Workspace cujo `hd` seja o `GOOGLE_ALLOWED_DOMAIN`. O e-mail do usuário fica em `request.user` e em todas as linhas de log da requisição.
+O token pode vir de duas formas de login, que podem ficar ligadas ao mesmo tempo:
 
-O CORS (`@fastify/cors`) libera `GET` e `POST` com os headers `Authorization` e `Content-Type` para as origens de `CORS_ORIGINS`. O hook de login roda depois do CORS, então as respostas 401/403 também levam os headers CORS.
+| Login | Token | Validade | Liga/desliga |
+|---|---|---|---|
+| Google | ID token do Google | 1 hora | `GOOGLE_CLIENT_ID` preenchido/vazio |
+| E-mail + senha compartilhada | Token de sessão da própria API (`POST /auth/login`) | 8 horas | `PASSWORD_LOGIN_ENABLED` `true`/`false` |
+
+O hook `hooks/auth.ts` (`authenticate`) identifica o tipo do token e valida:
+- **Google:** assinatura, expiração e `audience` (`GOOGLE_CLIENT_ID`), e só aceita contas verificadas do Google Workspace cujo `hd` seja o `GOOGLE_ALLOWED_DOMAIN`.
+- **Sessão do login com senha:** assinatura (HMAC com o `SESSION_TOKEN_SECRET`), expiração e o domínio do e-mail.
+
+O e-mail do usuário e a forma de login ficam em `request.user` e em todas as linhas de log da requisição (`user` e `auth`: `google`, `password` ou `devBypass`).
+
+O CORS (`@fastify/cors`) libera `GET` e `POST` com os headers `Authorization` e `Content-Type` para as origens de `CORS_ORIGINS`, e expõe o `Retry-After` (usado no 429 do login). O hook de login roda depois do CORS, então as respostas 401/403 também levam os headers CORS.
+
+### Login com e-mail e senha
+
+Criado para quando o login Google não estiver disponível. O colaborador informa **o próprio e-mail da empresa** e uma **senha fixa compartilhada**, repassada só a alguns colaboradores internos. O e-mail não é conferido com nenhuma conta (quem tem a senha pode digitar qualquer e-mail do domínio), mas fica nos logs para rastrear quem gerou cada base.
+
+Para ligar:
+1. Rode `npm run hash-password`. Ele gera uma senha aleatória de 20 caracteres (letras e números, sem os fáceis de confundir, como `0`/`O` e `1`/`l`) e imprime a senha, o `PASSWORD_LOGIN_HASH` e o `SESSION_TOKEN_SECRET`. Copie as duas variáveis para o `.env` do servidor e repasse a senha aos colaboradores por um canal seguro: ela não fica salva em lugar nenhum, e a API só guarda o hash. Se a senha se perder, gere outra.
+2. No `.env`, ponha `PASSWORD_LOGIN_ENABLED=true` e preencha `PASSWORD_LOGIN_EMAIL_DOMAIN` (ex.: `digitalbot.com.br`) e, atrás de proxy, `TRUST_PROXY_HOPS`. Com o login com senha ligado, `GOOGLE_CLIENT_ID` e `GOOGLE_ALLOWED_DOMAIN` podem ficar vazias (o login Google fica desligado).
+3. Se faltar alguma variável, a API não sobe e diz qual.
+4. No front, ligue `VITE_PASSWORD_LOGIN_ENABLED=true` (e, se o Google estiver fora, `VITE_GOOGLE_LOGIN_ENABLED=false`).
+
+Segurança:
+- **Senha:** a API guarda só o hash (scrypt), nunca a senha, e compara em tempo constante.
+- **Tentativas:** 5 senhas erradas por IP em 15 minutos bloqueiam esse IP até o fim da janela (429 com `Retry-After`). O contador fica em memória: zera ao reiniciar a API, e com várias instâncias cada uma conta separado.
+- **Token:** JWT HS256 assinado com o `SESSION_TOKEN_SECRET`, com `iss: "bmc-audience-api"`, `email`, `auth: "password"` e `exp`. Não é renovado: depois de 8 horas, a senha é pedida de novo.
+- **Trocar a senha:** rode `npm run hash-password` de novo (gera outra senha aleatória) e substitua o `PASSWORD_LOGIN_HASH`. Sessões já abertas continuam valendo até expirar; para derrubar todas, troque também o `SESSION_TOKEN_SECRET`.
+- **Desligar:** `PASSWORD_LOGIN_ENABLED=false` (aí as variáveis do Google voltam a ser obrigatórias). O `POST /auth/login` passa a responder 401, e os tokens já emitidos deixam de ser aceitos.
+- **Logs:** login certo (`info`) e errado ou bloqueado (`warn`) são registrados com e-mail e IP. A senha e o token nunca aparecem no log, nem com `LOG_LEVEL=debug`.
+- **HTTPS:** a senha trafega no body do `POST /auth/login`, então a API precisa estar atrás de HTTPS em produção.
 
 ## Endpoints
 
@@ -73,6 +114,21 @@ Respostas de sucesso seguem sempre o formato `{ "length": <n>, "data": [ ... ] }
 ### `GET /health`
 
 Sem autenticação. Retorna `{ "status": "ok" }`.
+
+### `POST /auth/login`
+
+Sem autenticação. Login com e-mail e senha compartilhada; só funciona com `PASSWORD_LOGIN_ENABLED=true`. Diferente das outras rotas, a resposta não é uma lista.
+
+```json
+{ "email": "fulano@digitalbot.com.br", "password": "<senha compartilhada>" }
+```
+```json
+{ "token": "<token de sessão>", "expiresAt": "2026-10-15T01:16:32.000Z", "user": { "email": "fulano@digitalbot.com.br" } }
+```
+
+- `email`: espaços nas pontas são removidos e tudo vira minúsculas. Precisa ser um e-mail válido do `PASSWORD_LOGIN_EMAIL_DOMAIN`; senão, 400 `INVALID_BODY`.
+- Senha errada: 401 `INVALID_CREDENTIALS`. A partir da 6ª senha errada do mesmo IP em 15 minutos: 429 `TOO_MANY_ATTEMPTS` com o header `Retry-After` (segundos), mesmo que a senha esteja certa.
+- O `token` vai no `Authorization: Bearer` das outras rotas, como o ID token do Google.
 
 ### `GET /audience-available-dates`
 
@@ -206,8 +262,11 @@ Todos seguem o formato padrão do Fastify:
 | 400 | `INVALID_QUERY_PARAMS` | Query inválida. O `message` lista um problema por parâmetro, separados por `;` |
 | 400 | `INVALID_BODY` | Body inválido no `POST /audience`. Mesmo formato; em listas, só o primeiro item com problema (ex.: `'userIds.3' must be a string`) |
 | 400 / 413 / 415 | `FST_ERR_CTP_*` | Do próprio Fastify: JSON inválido (400), body acima de 10 MB (413) ou sem `Content-Type: application/json` (415) |
-| 401 | `UNAUTHORIZED` | Token ausente, inválido ou expirado |
-| 403 | `FORBIDDEN` | Conta fora do `GOOGLE_ALLOWED_DOMAIN` |
+| 400 | `INVALID_BODY` | Body inválido no `POST /auth/login` (ex.: e-mail fora do `PASSWORD_LOGIN_EMAIL_DOMAIN`) |
+| 401 | `UNAUTHORIZED` | Token ausente, inválido ou expirado, ou a forma de login dele está desligada |
+| 401 | `INVALID_CREDENTIALS` | Senha errada no `POST /auth/login` |
+| 403 | `FORBIDDEN` | Conta fora do `GOOGLE_ALLOWED_DOMAIN` (Google) ou do `PASSWORD_LOGIN_EMAIL_DOMAIN` (sessão do login com senha) |
+| 429 | `TOO_MANY_ATTEMPTS` | Senhas erradas demais no `POST /auth/login`; o header `Retry-After` diz em quantos segundos tentar de novo |
 | 500 | — | Falha na Stellantis ou na Blip, ou erro interno (detalhes no log) |
 
 ## Estrutura
@@ -218,17 +277,18 @@ src/
 ├── app.ts             # monta o Fastify: CORS, login, log de respostas e rotas
 ├── config.ts          # lê e valida as variáveis de ambiente
 ├── logger.ts          # logger (pino): terminal + arquivo
-├── hooks/             # googleAuth: valida o ID token do Google
+├── hooks/             # auth: valida o token (ID token do Google ou sessão do login com senha)
 ├── routes/            # só a ligação HTTP: path → controller → { length, data }
 ├── controllers/       # valida a query (ou o body) e chama o service (no /audience, escolhido pelo notificationType)
 ├── schemas/           # schemas Zod dos query params e do body (audienceSchemas, optOutSchemas)
-├── services/          # regras de negócio (montar e filtrar a audiência, opt-outs)
+├── services/          # regras de negócio (montar e filtrar a audiência, opt-outs, login com senha)
 ├── clients/           # chamadas HTTP à Stellantis e à Blip
-├── helpers/           # formatação (nome, telefone, datas), erros HTTP, chaves por marca
+├── helpers/           # formatação (nome, telefone, datas), erros HTTP, chaves por marca, hash/token do login (authHelper), limite de tentativas (loginAttempts)
+├── scripts/           # hashPassword: gera a senha aleatória e o PASSWORD_LOGIN_HASH (npm run hash-password)
 └── types/             # tipos compartilhados
 ```
 
-Uma requisição passa por: `hooks/googleAuth` → `routes` → `controllers` (validação com `schemas`) → `services` → `clients`.
+Uma requisição passa por: `hooks/auth` → `routes` → `controllers` (validação com `schemas`) → `services` → `clients`.
 
 ## Como estender
 
@@ -246,8 +306,9 @@ Uma requisição passa por: `hooks/googleAuth` → `routes` → `controllers` (v
 ## Logs
 
 Cada linha é um JSON, gravado no terminal e em `LOG_FILE`:
-- **`info`:** toda requisição recebida (com o e-mail do usuário logado), o status e o tempo de resposta, e cada chamada à Stellantis/Blip.
+- **`info`:** toda requisição recebida (com o e-mail do usuário logado e a forma de login), o status e o tempo de resposta, cada chamada à Stellantis/Blip e cada login com senha certo.
+- **`warn`:** login com senha errada ou bloqueado, com e-mail e IP.
 - **`error`:** falhas nas chamadas externas, com o body da resposta de erro.
 - **`debug`:** também os bodies das respostas da API e das APIs externas, truncados em `LOG_BODY_MAX_LENGTH`. Eles contêm nomes e telefones, então evite `debug` em produção.
 
-Headers e chaves de autenticação nunca são registrados. O arquivo não é rotacionado; em servidores com disco temporário (ex.: Cloud Run), use os logs do terminal, que vão para o serviço de logs da plataforma.
+Headers, chaves de autenticação, a senha e o token do login nunca são registrados. O arquivo não é rotacionado; em servidores com disco temporário (ex.: Cloud Run), use os logs do terminal, que vão para o serviço de logs da plataforma.

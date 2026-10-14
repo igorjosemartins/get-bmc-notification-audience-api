@@ -10,7 +10,20 @@ export class BadRequestError extends Error {
 
 export class UnauthorizedError extends Error {
   statusCode = 401;
-  code = "UNAUTHORIZED";
+
+  constructor(message: string, public code: "UNAUTHORIZED" | "INVALID_CREDENTIALS" = "UNAUTHORIZED") {
+    super(message);
+  }
+}
+
+// Sent with a Retry-After header (seconds) by the route
+export class TooManyRequestsError extends Error {
+  statusCode = 429;
+  code = "TOO_MANY_ATTEMPTS";
+
+  constructor(message: string, public retryAfterSeconds: number) {
+    super(message);
+  }
 }
 
 export class ForbiddenError extends Error {
