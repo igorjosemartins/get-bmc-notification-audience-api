@@ -40,9 +40,10 @@ const provinces = z
 const NOTIFICATION_TYPES = ["confirmacion", "beneficio", "convocatoria"] as const;
 
 // Types whose audience is sent in the POST /audience body instead of fetched from Stellantis
-const BODY_NOTIFICATION_TYPES = ["lanzamiento"] as const;
+const BODY_NOTIFICATION_TYPES = ["lanzamiento", "reenganche"] as const;
 
 export const MAX_USER_IDS = 200_000;
+export const MAX_CONTACTS = 200_000;
 
 // Here `issue.input` is the whole query (or body), not the notificationType value
 const notificationTypeError = (types: readonly string[]) => (issue: { input?: unknown }) => {
@@ -69,9 +70,34 @@ const userIds = z
   .min(1, "must have at least one item")
   .max(MAX_USER_IDS, `must have at most ${MAX_USER_IDS} items`);
 
+// In the body the eventId is a JSON number (in the query it is a string)
+const bodyEventId = z
+  .number({ error: issue => (issue.input === undefined ? "is mandatory" : "must be a number") })
+  .int("must be a positive integer")
+  .positive("must be a positive integer");
+
+// Hash of the redirect link (https://redirect-api.digitalbot.com.br/<hashId>). Only letters, digits, "-" and "_",
+// since it goes in the path of the redirect link API
+const hashId = requiredString.regex(/^[A-Za-z0-9_-]{1,64}$/, "must have only letters, digits, '-' and '_'");
+
+// reenganche: the convocatoria audience ({ name, phone }). Phones are normalized by the service
+const contacts = z
+  .array(
+    z.object({
+      name: z.string({ error: "must be a string" }).default(""),
+      phone: z.string({ error: issue => (issue.input === undefined ? "is mandatory" : "must be a string") }),
+    }),
+    { error: issue => (issue.input === undefined ? "is mandatory" : "must be a list of { name, phone }") },
+  )
+  .min(1, "must have at least one item")
+  .max(MAX_CONTACTS, `must have at most ${MAX_CONTACTS} items`);
+
 export const audienceBodySchema = z.discriminatedUnion(
   "notificationType",
-  [z.object({ notificationType: z.literal("lanzamiento"), brand, userIds })],
+  [
+    z.object({ notificationType: z.literal("lanzamiento"), brand, userIds }),
+    z.object({ notificationType: z.literal("reenganche"), eventId: bodyEventId, isoDate, hashId, contacts }),
+  ],
   { error: notificationTypeError(BODY_NOTIFICATION_TYPES) },
 );
 

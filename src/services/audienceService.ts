@@ -2,7 +2,9 @@ import { getEventSubscribers, getClubMembers } from "../clients/stellantisClient
 import { formatAudience, formatDate, normalizeToUpperCase } from "../helpers/stellantisHelper.js";
 import { getOptOutPhones } from "./optOutService.js";
 import { getPhoneFromUserId } from "../helpers/blipHelper.js";
-import { AudienceResult, Brand, PhoneContact } from "../types/audience.js";
+import { toAudiencePhone } from "../helpers/redirectLinkHelper.js";
+import { getRedirectLinkClickPhones } from "./redirectLinkService.js";
+import { AudienceResult, Brand, FormattedAudienceContact, InputContact, PhoneContact } from "../types/audience.js";
 import { IsoDateString } from "../types/stellantis.js";
 
 export async function getEventAvailableDates(eventId: number) {
@@ -62,6 +64,40 @@ export async function getAudienceFromUserIds(userIds: string[], brand: Brand): P
   const [data, optOut] = partitionByPhones([...phones].map(phone => ({ phone })), optOutPhones);
 
   return { data, excluded: { optOut } };
+}
+
+// reenganche: from the convocatoria audience sent by the front, those who clicked the redirect link, minus the
+// event subscribers on the date. No opt-out filter: the convocatoria already removed them.
+// Excluded: `subscribed` and `notInBase` (clicked, but not in the audience sent, e.g. got the link forwarded outside
+// the notification; only the phone, there is no name). Contacts of the audience with an invalid or repeated phone,
+// or who didn't click, are silently discarded
+export async function getReengagementAudience(
+  eventId: number,
+  isoDate: IsoDateString,
+  hashId: string,
+  contacts: InputContact[],
+): Promise<AudienceResult<FormattedAudienceContact>> {
+  const [clickedPhones, subscriberPhones] = await Promise.all([
+    getRedirectLinkClickPhones(hashId),
+    getEventSubscribersPhones(eventId, isoDate),
+  ]);
+
+  const audience = new Map<string, FormattedAudienceContact>();
+
+  contacts.forEach(({ name, phone }) => {
+    const formattedPhone = toAudiencePhone(phone);
+
+    if (formattedPhone && clickedPhones.has(formattedPhone) && !audience.has(formattedPhone)) {
+      audience.set(formattedPhone, { name: name.trim(), phone: formattedPhone });
+    }
+  });
+
+  const [data, subscribed] = partitionByPhones([...audience.values()], subscriberPhones);
+
+  const basePhones = new Set(contacts.map(({ phone }) => toAudiencePhone(phone)));
+  const notInBase = [...clickedPhones].filter(phone => !basePhones.has(phone)).map(phone => ({ phone }));
+
+  return { data, excluded: { subscribed, notInBase } };
 }
 
 // Splits the audience into [contacts kept, contacts whose phone is in `phones`]

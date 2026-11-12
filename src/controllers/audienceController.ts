@@ -4,8 +4,9 @@ import {
   getAudienceByBrand,
   getEventAvailableDates,
   getAudienceFromUserIds,
+  getReengagementAudience,
 } from "../services/audienceService.js";
-import { AudienceResult, PhoneContact } from "../types/audience.js";
+import { AudienceResult, FormattedAudienceContact, PhoneContact } from "../types/audience.js";
 import {
   audienceBodySchema,
   audienceQuerySchema,
@@ -27,12 +28,16 @@ export async function getAudienceController(rawQuery: unknown): Promise<Audience
   }
 }
 
-export async function postAudienceController(rawBody: unknown): Promise<AudienceResult<PhoneContact>> {
+export async function postAudienceController(
+  rawBody: unknown,
+): Promise<AudienceResult<PhoneContact> | AudienceResult<FormattedAudienceContact>> {
   const body = parseBody(audienceBodySchema, rawBody);
 
   switch (body.notificationType) {
     case "lanzamiento":
       return await getAudienceFromUserIds(body.userIds, body.brand);
+    case "reenganche":
+      return await getReengagementAudience(body.eventId, body.isoDate, body.hashId, body.contacts);
   }
 }
 

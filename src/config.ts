@@ -70,6 +70,10 @@ export const config = {
   optOut: {
     baseUrl: requireEnv("OPT_OUT_BASE_URL").replace(/\/+$/, ""),
   },
+  // Redirect link API: clicks on the links sent in the notifications (GET /counts/{hashId}, no authentication)
+  redirectLink: {
+    baseUrl: requireEnv("REDIRECT_LINK_BASE_URL").replace(/\/+$/, ""),
+  },
   blip: {
     baseUrl: requireEnv("BLIP_BASE_URL"),
     fiatAuthKey: requireEnv("BLIP_FIAT_ROUTER_KEY"),

@@ -51,6 +51,7 @@ A API não sobe se faltar alguma variável obrigatória; a mensagem de erro diz 
 | `LOG_BODY_MAX_LENGTH` | não (`5000`) | Tamanho máximo, em caracteres, dos bodies registrados com `LOG_LEVEL=debug` |
 | `STELLANTIS_BASE_URL` / `STELLANTIS_AUTH_KEY` | sim | Acesso à API da Stellantis |
 | `OPT_OUT_BASE_URL` | sim | URL da API de opt-out (ligada a um banco), a fonte atual dos opt-outs. Não usa autenticação |
+| `REDIRECT_LINK_BASE_URL` | sim | URL da API do redirect link (cliques nos links enviados nas notificações, usada pelo `reenganche`). Não usa autenticação |
 | `BLIP_BASE_URL` | sim | URL da API da Blip |
 | `BLIP_<MARCA>_ROUTER_KEY` | sim | Router key da Blip de cada marca: `FIAT`, `JEEP`, `RAM`, `PEUGEOT`, `CITROEN`, `DS`, `LEAPMOTOR` |
 
@@ -182,26 +183,50 @@ Os opt-outs vêm do tracking "Opt out Notificaciones Activas BMC" da Blip, nos �
 Nos tipos que aplicam filtros, a resposta também traz `excluded`, com os contatos removidos da base agrupados por motivo, cada um no formato `{ length, data }`:
 - `optOut` (`beneficio` e `convocatoria`): em opt-out na marca.
 - `subscribed` (`convocatoria`): membros já inscritos no evento na data.
+- `notInBase` (`reenganche`, no `POST`): clicaram no link do redirect, mas não estão na base enviada. Só `{ phone }`.
 
 O opt-out é verificado primeiro, então cada contato aparece em um único motivo. O `confirmacion` não traz o campo.
 
 ### `POST /audience`
 
-Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` vai no body JSON. Hoje só o `lanzamiento`:
+Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` vai no body JSON:
 
 | `notificationType` | Regra | Obrigatórios |
 |---|---|---|
 | `lanzamiento` | Telefones da coluna `UserId` do relatório da Blip, menos inválidos, duplicatas e opt-outs da marca | `brand`, `userIds` |
+| `reenganche` | Contatos da base da convocatoria que clicaram no link do redirect, menos os inscritos no evento na data | `eventId`, `isoDate`, `hashId`, `contacts` |
 
 ```json
 { "notificationType": "lanzamiento", "brand": "Fiat", "userIds": ["554812345678@wa.gw.msging.net", "..."] }
 ```
 
 - O front faz o parse do CSV (separado por `|`, colunas `DataHora|Data|BotId|UserId|Category|Action|Extras`) e envia só os valores brutos da coluna `UserId`. O recorte do relatório (evento + 90 dias) já vem feito.
-- `userIds`: de 1 a `MAX_USER_IDS` (200.000) strings. O body da rota aceita até 10 MB (`AUDIENCE_BODY_LIMIT` em `routes/audience.ts`), acima do 1 MB padrão do Fastify.
+- `userIds`: de 1 a `MAX_USER_IDS` (200.000) strings. O body da rota aceita até 20 MB (`AUDIENCE_BODY_LIMIT` em `routes/audience.ts`), acima do 1 MB padrão do Fastify.
 - `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e põe `+` na frente, sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
 - A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome.
 - Valores inválidos (vazios, de outro canal ou sem só dígitos) e telefones repetidos são descartados em silêncio. O `excluded` traz só `optOut`, com os telefones em opt-out na marca.
+
+#### `reenganche`
+
+Reengaja quem recebeu a NA de convocatoria e clicou no link de inscrição (o "redirect link"), mas não se inscreveu no evento.
+
+```json
+{
+  "notificationType": "reenganche",
+  "eventId": 1234,
+  "isoDate": "2026-09-29T22:00:00.000Z",
+  "hashId": "5ce71d7a8606",
+  "contacts": [{ "name": "Juan Pérez", "phone": "+5491112345678" }]
+}
+```
+
+- `contacts`: a base da convocatoria do evento, de 1 a `MAX_CONTACTS` (200.000) itens `{ name, phone }`. O front lê o CSV que ele mesmo gerou na convocatoria (colunas `phone` e `1`) e envia só os contatos com telefone e sem repetidos.
+- `eventId`: número inteiro positivo (no body é número, não string). `isoDate`: o mesmo formato do `GET`.
+- `hashId`: o código final do link do redirect (`https://redirect-api.digitalbot.com.br/<hashId>`), só letras, números, `-` e `_`. O front recebe o link inteiro e extrai o hash.
+- Cliques: `GET /counts/{hashId}` da API do redirect link (`REDIRECT_LINK_BASE_URL`, `clients/redirectLinkClient.ts`, `services/redirectLinkService.ts`). Só `phones.counts[].phone` é usado; a quantidade de cliques não importa. Um hash inexistente também responde 200, sem telefones, e a base sai vazia.
+- Telefones (cliques e base): `toAudiencePhone` (`helpers/redirectLinkHelper.ts`) deixa tudo no formato dos inscritos. Os que já estão em `549` + 10 dígitos só ganham o `+`; os outros argentinos (`54…`) passam pelo `formatPhone` (`+549…`); os de outros países (ex.: `55…`) ficam como estão, com `+`. Fora de 8 a 15 dígitos, descartados.
+- Regra: ficam os contatos da base cujo telefone clicou; deles, saem os inscritos no evento na data. Não exclui opt-out: a convocatoria já excluiu.
+- A resposta tem nome (`{ name, phone }`, o nome vem da base enviada). O `excluded` traz `subscribed` (inscritos no evento na data) e `notInBase` (clicaram, mas não estão na base enviada, ex.: receberam o link encaminhado, fora da NA; só `{ phone }`, sem nome). Telefones inválidos e repetidos, e os contatos da base que não clicaram, são descartados em silêncio.
 
 ### Opt-outs: fonte atual e fontes específicas
 
@@ -213,7 +238,7 @@ Os opt-outs são lidos em duas camadas, para a fonte poder mudar sem perder as o
 | API de opt-out | `services/optOutApiService.ts` (client: `clients/optOutClient.ts`) | `getOptOutApiPhones`, `getAllOptOutApiPhones`, `addOptOutApiPhone` | — (lida pelas rotas neutras) |
 | Blip | `services/blipService.ts` | `getBlipOptOutPhones`, `getAllBlipOptOutPhones` | `GET /opt-out/blip`, `GET /opt-out/blip/all` |
 
-- O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`) usa só a camada neutra, que hoje lê a API de opt-out. Trocar a fonte é mudar `optOutService.ts`.
+- O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`; o `reenganche` não filtra opt-out) usa só a camada neutra, que hoje lê a API de opt-out. Trocar a fonte é mudar `optOutService.ts`.
 - A API de opt-out é consultada com `GET /OptOut` (todas as marcas) ou `GET /OptOut?brand=Fiat`, e responde `{ length, data: { <marca>: { length, data: ["+<DDI><número>"] } } }`. Ela **pagina** os telefones de cada marca: o `length` da marca é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API **sem acento** (`Citroën` → `Citroen`), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve são comparadas sem diferenciar maiúsculas, acentos e espaços. Os telefones não são reformatados, só validados (`+` seguido de 8 a 15 dígitos, `helpers/optOutHelper.ts`); os fora do formato são descartados com um `warn` no log.
 - Para levar os opt-outs da Blip para a API de opt-out, use o [`POST /opt-out/migrate`](#post-opt-outmigrate).
 - Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`) e, se precisar, as suas rotas e controllers em `controllers/optOutController.ts`.
@@ -299,7 +324,7 @@ Todos seguem o formato padrão do Fastify:
 |---|---|---|
 | 400 | `INVALID_QUERY_PARAMS` | Query inválida. O `message` lista um problema por parâmetro, separados por `;` |
 | 400 | `INVALID_BODY` | Body inválido no `POST /audience`. Mesmo formato; em listas, só o primeiro item com problema (ex.: `'userIds.3' must be a string`) |
-| 400 / 413 / 415 | `FST_ERR_CTP_*` | Do próprio Fastify: JSON inválido (400), body acima de 10 MB (413) ou sem `Content-Type: application/json` (415) |
+| 400 / 413 / 415 | `FST_ERR_CTP_*` | Do próprio Fastify: JSON inválido (400), body acima de 20 MB (413) ou sem `Content-Type: application/json` (415) |
 | 400 | `INVALID_BODY` | Body inválido no `POST /auth/login` (ex.: e-mail fora do `PASSWORD_LOGIN_EMAIL_DOMAIN`) |
 | 401 | `UNAUTHORIZED` | Token ausente, inválido ou expirado, ou a forma de login dele está desligada |
 | 401 | `INVALID_CREDENTIALS` | Senha errada no `POST /auth/login` |
@@ -320,7 +345,7 @@ src/
 ├── controllers/       # valida a query (ou o body) e chama o service (no /audience, escolhido pelo notificationType)
 ├── schemas/           # schemas Zod dos query params e do body (audienceSchemas, optOutSchemas)
 ├── services/          # regras de negócio (montar e filtrar a audiência, opt-outs, login com senha)
-├── clients/           # chamadas HTTP à Stellantis e à Blip
+├── clients/           # chamadas HTTP à Stellantis, à Blip, à API de opt-out e à API do redirect link
 ├── helpers/           # formatação (nome, telefone, datas), erros HTTP, chaves por marca, hash/token do login (authHelper), limite de tentativas (loginAttempts)
 ├── scripts/           # hashPassword: gera a senha aleatória e o PASSWORD_LOGIN_HASH (npm run hash-password)
 └── types/             # tipos compartilhados
