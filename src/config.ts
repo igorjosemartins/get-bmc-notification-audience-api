@@ -66,6 +66,10 @@ export const config = {
     baseUrl: requireEnv("STELLANTIS_BASE_URL"),
     authKey: requireEnv("STELLANTIS_AUTH_KEY"),
   },
+  // Opt-out API backed by a database: the current source of the opt-outs (GET/POST /OptOut, no authentication)
+  optOut: {
+    baseUrl: requireEnv("OPT_OUT_BASE_URL").replace(/\/+$/, ""),
+  },
   blip: {
     baseUrl: requireEnv("BLIP_BASE_URL"),
     fiatAuthKey: requireEnv("BLIP_FIAT_ROUTER_KEY"),

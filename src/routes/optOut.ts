@@ -4,10 +4,11 @@ import {
   getAllOptOutController,
   getBlipOptOutController,
   getOptOutController,
+  postOptOutMigrationController,
 } from "../controllers/optOutController.js";
 
 // Query params are validated by the controllers (see schemas/optOutSchemas.ts).
-// /opt-out* follows the current opt-out source; /opt-out/blip* always reads the Blip tracking
+// /opt-out* follows the current opt-out source (the opt-out API); /opt-out/blip* always reads the Blip tracking
 export async function optOutRoutes(app: FastifyInstance) {
   app.get("/opt-out", async (request, reply) => {
     const data = await getOptOutController(request.query);
@@ -27,6 +28,13 @@ export async function optOutRoutes(app: FastifyInstance) {
 
   app.get("/opt-out/blip/all", async (_, reply) => {
     return reply.send(toAllBrandsResponse(await getAllBlipOptOutController()));
+  });
+
+  // POST (not GET) because it writes to the opt-out API; no body, only the optional ?brand=
+  app.post("/opt-out/migrate", async (request, reply) => {
+    const data = await postOptOutMigrationController(request.query, request.log);
+
+    return reply.send({ length: Object.keys(data).length, data });
   });
 }
 

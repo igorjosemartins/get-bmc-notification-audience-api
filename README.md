@@ -50,6 +50,7 @@ A API não sobe se faltar alguma variável obrigatória; a mensagem de erro diz 
 | `LOG_FILE` | não (`logs/api.log`) | Arquivo de log (a pasta é criada automaticamente) |
 | `LOG_BODY_MAX_LENGTH` | não (`5000`) | Tamanho máximo, em caracteres, dos bodies registrados com `LOG_LEVEL=debug` |
 | `STELLANTIS_BASE_URL` / `STELLANTIS_AUTH_KEY` | sim | Acesso à API da Stellantis |
+| `OPT_OUT_BASE_URL` | sim | URL da API de opt-out (ligada a um banco), a fonte atual dos opt-outs. Não usa autenticação |
 | `BLIP_BASE_URL` | sim | URL da API da Blip |
 | `BLIP_<MARCA>_ROUTER_KEY` | sim | Router key da Blip de cada marca: `FIAT`, `JEEP`, `RAM`, `PEUGEOT`, `CITROEN`, `DS`, `LEAPMOTOR` |
 
@@ -204,20 +205,22 @@ Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` 
 
 ### Opt-outs: fonte atual e fontes específicas
 
-Os opt-outs são lidos em duas camadas, para a fonte poder mudar (hoje o tracking da Blip; no futuro, uma API ligada a um banco) sem perder as rotas da Blip:
+Os opt-outs são lidos em duas camadas, para a fonte poder mudar sem perder as outras. A fonte atual é a **API de opt-out** (ligada a um banco, `OPT_OUT_BASE_URL`), que não tem o limite de ~188 dias da Blip. O tracking da Blip continua registrando e tem as suas rotas:
 
 | Camada | Arquivo | Funções | Rotas |
 |---|---|---|---|
 | Neutra (fonte atual) | `services/optOutService.ts` | `getOptOutPhones`, `getAllOptOutPhones` | `GET /opt-out`, `GET /opt-out/all` |
+| API de opt-out | `services/optOutApiService.ts` (client: `clients/optOutClient.ts`) | `getOptOutApiPhones`, `getAllOptOutApiPhones`, `addOptOutApiPhone` | — (lida pelas rotas neutras) |
 | Blip | `services/blipService.ts` | `getBlipOptOutPhones`, `getAllBlipOptOutPhones` | `GET /opt-out/blip`, `GET /opt-out/blip/all` |
 
-- O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`) usa só a camada neutra. Trocar a fonte é mudar `optOutService.ts`.
-- Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`), as suas rotas (`/opt-out/<fonte>`, `/opt-out/<fonte>/all`) e os seus controllers em `controllers/optOutController.ts`.
-- Hoje a camada neutra só repassa para a Blip, então `/opt-out` e `/opt-out/blip` devolvem o mesmo resultado.
+- O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`) usa só a camada neutra, que hoje lê a API de opt-out. Trocar a fonte é mudar `optOutService.ts`.
+- A API de opt-out é consultada com `GET /OptOut` (todas as marcas) ou `GET /OptOut?brand=Fiat`, e responde `{ length, data: { <marca>: { length, data: ["+<DDI><número>"] } } }`. Ela **pagina** os telefones de cada marca: o `length` da marca é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API **sem acento** (`Citroën` → `Citroen`), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve são comparadas sem diferenciar maiúsculas, acentos e espaços. Os telefones não são reformatados, só validados (`+` seguido de 8 a 15 dígitos, `helpers/optOutHelper.ts`); os fora do formato são descartados com um `warn` no log.
+- Para levar os opt-outs da Blip para a API de opt-out, use o [`POST /opt-out/migrate`](#post-opt-outmigrate).
+- Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`) e, se precisar, as suas rotas e controllers em `controllers/optOutController.ts`.
 
 ### `GET /opt-out` e `GET /opt-out/blip`
 
-Telefones em opt-out na marca: lista de strings `+<número>`, cada telefone uma vez só (quem pediu opt-out mais de uma vez tem vários trackings), na ordem em que a Blip devolve. `/opt-out` usa a fonte atual; `/opt-out/blip`, sempre a Blip.
+Telefones em opt-out na marca: lista de strings `+<número>`, cada telefone uma vez só, na ordem em que a fonte devolve. `/opt-out` usa a fonte atual (a API de opt-out); `/opt-out/blip`, sempre o tracking da Blip (onde quem pediu opt-out mais de uma vez tem vários trackings).
 
 | Param | Obrigatório | Formato |
 |---|---|---|
@@ -229,7 +232,9 @@ Telefones em opt-out na marca: lista de strings `+<número>`, cada telefone uma 
 
 ### `GET /opt-out/all` e `GET /opt-out/blip/all`
 
-Sem parâmetros (fonte atual e Blip, respectivamente). Os opt-outs de todas as marcas com chave da Blip ativa (`BLIP_BRANDS` em `helpers/blipHelper.ts`: Fiat, Jeep, Ram, Peugeot e Citroën), buscados em paralelo. Cada marca vem no mesmo formato do `/opt-out`; o `length` da raiz é o número de marcas. Se a Blip falhar em qualquer marca, a rota toda responde 500.
+Sem parâmetros. Cada marca vem no mesmo formato do `/opt-out`; o `length` da raiz é o número de marcas.
+- `/opt-out/all` (fonte atual): uma única chamada `GET /OptOut`, sem `brand`. Traz todas as marcas de `BRANDS` (vazias quando a API não tem nenhum opt-out delas, inclusive `DS Automobiles`) e qualquer outra marca que a API devolver.
+- `/opt-out/blip/all`: as marcas com chave da Blip ativa (`BLIP_BRANDS` em `helpers/blipHelper.ts`: Fiat, Jeep, Ram, Peugeot e Citroën), buscadas em paralelo. Se a Blip falhar em qualquer marca, a rota toda responde 500.
 
 ```json
 {
@@ -245,6 +250,39 @@ Sem parâmetros (fonte atual e Blip, respectivamente). Os opt-outs de todas as m
 ```
 
 Ao ativar a chave de uma marca nova em `getAuthKeyByBrand`, adicione-a também em `BLIP_BRANDS`.
+
+### `POST /opt-out/migrate`
+
+Copia os opt-outs do tracking da Blip (últimos 188 dias) para a API de opt-out, com um `POST /OptOut` (`{ "brand", "phoneNumber" }`) por telefone. Não recebe body: só o `brand` opcional na query.
+
+| Param | Obrigatório | Formato |
+|---|---|---|
+| `brand` | não | uma marca com chave da Blip ativa (`BLIP_BRANDS`: Fiat, Jeep, Ram, Peugeot, Citroën). Sem ele, migra todas, uma depois da outra |
+
+```
+POST /opt-out/migrate?brand=Fiat
+POST /opt-out/migrate
+```
+```json
+{
+  "length": 1,
+  "data": {
+    "Fiat": {
+      "blip": 8,
+      "migrated": ["+5519988641964", "..."],
+      "alreadyMigrated": 1,
+      "invalid": [],
+      "failed": [{ "phone": "+5531983382088", "error": "Request failed: POST /OptOut -> 500 Internal Server Error" }]
+    }
+  }
+}
+```
+
+- `blip`: telefones em opt-out na Blip; `migrated`: enviados agora; `alreadyMigrated`: já estavam na API de opt-out e não foram reenviados; `invalid`: fora do formato `+<DDI><número>` (não enviados); `failed`: o `POST` falhou.
+- **Pode rodar de novo:** antes de enviar, a migração consulta a API de opt-out e pula quem já existe. Uma segunda rodada só envia o que faltou, inclusive o que falhou antes, sem duplicar.
+- Os telefones **não são reformatados** (já vêm da Blip como `+<DDI><número>`, de qualquer país), só validados.
+- `POST` e não `GET` porque grava na API de opt-out: um `GET` poderia ser repetido ou pré-carregado sozinho por navegadores e ferramentas. Até 5 envios simultâneos por marca. Cada marca é registrada no log (`info`, ou `error` se houve falha) com as contagens e o e-mail de quem rodou.
+- Marca sem chave da Blip (ex.: `DS Automobiles`) ou inválida: 400 `INVALID_QUERY_PARAMS`. Falha ao ler a Blip ou a API de opt-out: 500.
 
 ### Como os opt-outs são lidos da Blip
 

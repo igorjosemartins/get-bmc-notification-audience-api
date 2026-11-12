@@ -1,7 +1,9 @@
+import type { FastifyBaseLogger } from "fastify";
 import { getAllOptOutPhones, getOptOutPhones } from "../services/optOutService.js";
 import { getAllBlipOptOutPhones, getBlipOptOutPhones } from "../services/blipService.js";
+import { migrateBlipOptOuts } from "../services/optOutMigrationService.js";
 import { parseQuery } from "../schemas/audienceSchemas.js";
-import { optOutQuerySchema } from "../schemas/optOutSchemas.js";
+import { optOutMigrationQuerySchema, optOutQuerySchema } from "../schemas/optOutSchemas.js";
 
 // Current opt-out source (see services/optOutService.ts)
 
@@ -25,4 +27,12 @@ export async function getBlipOptOutController(rawQuery: unknown) {
 
 export async function getAllBlipOptOutController() {
   return await getAllBlipOptOutPhones();
+}
+
+// Copies the Blip opt-outs to the opt-out API (one brand, or all with a Blip key)
+
+export async function postOptOutMigrationController(rawQuery: unknown, log: FastifyBaseLogger) {
+  const { brand } = parseQuery(optOutMigrationQuerySchema, rawQuery);
+
+  return await migrateBlipOptOuts(brand, log);
 }
