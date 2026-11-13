@@ -170,12 +170,12 @@ Monta a base de contatos. O `notificationType` define a regra e os parâmetros e
 ```json
 {
   "length": 1,
-  "data": [{ "name": "Ana Pérez", "phone": "+5491165633136" }]
+  "data": [{ "name": "Ana Pérez", "phone": "5491165633136" }]
 }
 ```
 
 - `name`: `nombre` + `apellido` (só um deles, se forem iguais), com a inicial de cada palavra em maiúscula.
-- `phone`: `+549` + o número, só dígitos.
+- `phone`: `549` + o número, só dígitos, **sem `+`** (o `+` entra só no CSV gerado pelo front).
 - Contatos sem telefone (ou com `--`) são descartados, e telefones repetidos aparecem uma vez só.
 
 Os opt-outs vêm do tracking "Opt out Notificaciones Activas BMC" da Blip, nos últimos 188 dias (de hoje − 187 até hoje, datas inclusivas). A Blip diz que o máximo é 186 dias, mas na prática aceita `endDate − startDate` de até 187 e recusa 188 ("Interval too long to process"), então essa é a maior janela possível numa consulta.
@@ -202,7 +202,7 @@ Para os tipos em que a base vem de um arquivo do usuário. O `notificationType` 
 
 - O front faz o parse do CSV (separado por `|`, colunas `DataHora|Data|BotId|UserId|Category|Action|Extras`) e envia só os valores brutos da coluna `UserId`. O recorte do relatório (evento + 90 dias) já vem feito.
 - `userIds`: de 1 a `MAX_USER_IDS` (200.000) strings. O body da rota aceita até 20 MB (`AUDIENCE_BODY_LIMIT` em `routes/audience.ts`), acima do 1 MB padrão do Fastify.
-- `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e põe `+` na frente, sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
+- `phone`: `getPhoneFromUserId` (`helpers/blipHelper.ts`) remove o `@wa.gw.msging.net` e limpa o número (só dígitos), sem acrescentar `549`: o número já vem com o código do país. Aceita só de 8 a 15 dígitos.
 - A resposta tem o formato do `GET`, mas os contatos são só `{ phone }`, sem nome.
 - Valores inválidos (vazios, de outro canal ou sem só dígitos) e telefones repetidos são descartados em silêncio. O `excluded` traz só `optOut`, com os telefones em opt-out na marca.
 
@@ -216,7 +216,7 @@ Reengaja quem recebeu a NA de convocatoria e clicou no link de inscrição (o "r
   "eventId": 1234,
   "isoDate": "2026-09-29T22:00:00.000Z",
   "hashId": "5ce71d7a8606",
-  "contacts": [{ "name": "Juan Pérez", "phone": "+5491112345678" }]
+  "contacts": [{ "name": "Juan Pérez", "phone": "5491112345678" }]
 }
 ```
 
@@ -224,7 +224,7 @@ Reengaja quem recebeu a NA de convocatoria e clicou no link de inscrição (o "r
 - `eventId`: número inteiro positivo (no body é número, não string). `isoDate`: o mesmo formato do `GET`.
 - `hashId`: o código final do link do redirect (`https://redirect-api.digitalbot.com.br/<hashId>`), só letras, números, `-` e `_`. O front recebe o link inteiro e extrai o hash.
 - Cliques: `GET /counts/{hashId}` da API do redirect link (`REDIRECT_LINK_BASE_URL`, `clients/redirectLinkClient.ts`, `services/redirectLinkService.ts`). Só `phones.counts[].phone` é usado; a quantidade de cliques não importa. Um hash inexistente também responde 200, sem telefones, e a base sai vazia.
-- Telefones (cliques e base): `toAudiencePhone` (`helpers/redirectLinkHelper.ts`) deixa tudo no formato dos inscritos. Os que já estão em `549` + 10 dígitos só ganham o `+`; os outros argentinos (`54…`) passam pelo `formatPhone` (`+549…`); os de outros países (ex.: `55…`) ficam como estão, com `+`. Fora de 8 a 15 dígitos, descartados.
+- Telefones (cliques e base): `toAudiencePhone` (`helpers/redirectLinkHelper.ts`) deixa tudo no formato dos inscritos. Tudo é limpo (só dígitos); os que já estão em `549` + 10 dígitos ficam como estão; os outros argentinos (`54…`) passam pelo `formatPhone` (`549…`); os de outros países (ex.: `55…`) ficam como estão. Fora de 8 a 15 dígitos, descartados.
 - Regra: ficam os contatos da base cujo telefone clicou; deles, saem os inscritos no evento na data. Não exclui opt-out: a convocatoria já excluiu.
 - A resposta tem nome (`{ name, phone }`, o nome vem da base enviada). O `excluded` traz `subscribed` (inscritos no evento na data) e `notInBase` (clicaram, mas não estão na base enviada, ex.: receberam o link encaminhado, fora da NA; só `{ phone }`, sem nome). Telefones inválidos e repetidos, e os contatos da base que não clicaram, são descartados em silêncio.
 
@@ -239,20 +239,20 @@ Os opt-outs são lidos em duas camadas, para a fonte poder mudar sem perder as o
 | Blip | `services/blipService.ts` | `getBlipOptOutPhones`, `getAllBlipOptOutPhones` | `GET /opt-out/blip`, `GET /opt-out/blip/all` |
 
 - O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`; o `reenganche` não filtra opt-out) usa só a camada neutra, que hoje lê a API de opt-out. Trocar a fonte é mudar `optOutService.ts`.
-- A API de opt-out é consultada com `GET /OptOut` (todas as marcas) ou `GET /OptOut?brand=Fiat`, e responde `{ length, data: { <marca>: { length, data: ["+<DDI><número>"] } } }`. Ela **pagina** os telefones de cada marca: o `length` da marca é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API **sem acento** (`Citroën` → `Citroen`), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve são comparadas sem diferenciar maiúsculas, acentos e espaços. Os telefones não são reformatados, só validados (`+` seguido de 8 a 15 dígitos, `helpers/optOutHelper.ts`); os fora do formato são descartados com um `warn` no log.
+- A API de opt-out é consultada com `GET /OptOut` (todas as marcas) ou `GET /OptOut?brand=Fiat`, e responde `{ length, data: { <marca>: { length, data: ["+<DDI><número>"] } } }`. Ela **pagina** os telefones de cada marca: o `length` da marca é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API **sem acento** (`Citroën` → `Citroen`), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve são comparadas sem diferenciar maiúsculas, acentos e espaços. Os telefones podem vir com ou sem `+`: são limpos por `cleanPhone` (`helpers/phoneHelper.ts`, só dígitos, 8 a 15) sem mexer no código do país; os inválidos são descartados com um `warn` no log. No `POST /OptOut` também vão sem `+`.
 - Para levar os opt-outs da Blip para a API de opt-out, use o [`POST /opt-out/migrate`](#post-opt-outmigrate).
 - Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`) e, se precisar, as suas rotas e controllers em `controllers/optOutController.ts`.
 
 ### `GET /opt-out` e `GET /opt-out/blip`
 
-Telefones em opt-out na marca: lista de strings `+<número>`, cada telefone uma vez só, na ordem em que a fonte devolve. `/opt-out` usa a fonte atual (a API de opt-out); `/opt-out/blip`, sempre o tracking da Blip (onde quem pediu opt-out mais de uma vez tem vários trackings).
+Telefones em opt-out na marca: lista de strings só com dígitos (sem `+`), cada telefone uma vez só, na ordem em que a fonte devolve. `/opt-out` usa a fonte atual (a API de opt-out); `/opt-out/blip`, sempre o tracking da Blip (onde quem pediu opt-out mais de uma vez tem vários trackings).
 
 | Param | Obrigatório | Formato |
 |---|---|---|
 | `brand` | sim | mesmo do `/audience` |
 
 ```json
-{ "length": 2, "data": ["+5491165633136", "+5492614455667"] }
+{ "length": 2, "data": ["5491165633136", "5492614455667"] }
 ```
 
 ### `GET /opt-out/all` e `GET /opt-out/blip/all`
@@ -265,7 +265,7 @@ Sem parâmetros. Cada marca vem no mesmo formato do `/opt-out`; o `length` da ra
 {
   "length": 5,
   "data": {
-    "Fiat":    { "length": 2, "data": ["+5491165633136", "+5492614455667"] },
+    "Fiat":    { "length": 2, "data": ["5491165633136", "5492614455667"] },
     "Jeep":    { "length": 0, "data": [] },
     "Ram":     { "length": 0, "data": [] },
     "Peugeot": { "length": 0, "data": [] },
@@ -294,24 +294,36 @@ POST /opt-out/migrate
   "data": {
     "Fiat": {
       "blip": 8,
-      "migrated": ["+5519988641964", "..."],
+      "migrated": ["5519988641964", "..."],
       "alreadyMigrated": 1,
       "invalid": [],
-      "failed": [{ "phone": "+5531983382088", "error": "Request failed: POST /OptOut -> 500 Internal Server Error" }]
+      "failed": [{ "phone": "5531983382088", "error": "Request failed: POST /OptOut -> 500 Internal Server Error" }]
     }
   }
 }
 ```
 
-- `blip`: telefones em opt-out na Blip; `migrated`: enviados agora; `alreadyMigrated`: já estavam na API de opt-out e não foram reenviados; `invalid`: fora do formato `+<DDI><número>` (não enviados); `failed`: o `POST` falhou.
+- `blip`: telefones em opt-out na Blip; `migrated`: enviados agora; `alreadyMigrated`: já estavam na API de opt-out e não foram reenviados; `invalid`: telefones inválidos (não enviados); `failed`: o `POST` falhou.
 - **Pode rodar de novo:** antes de enviar, a migração consulta a API de opt-out e pula quem já existe. Uma segunda rodada só envia o que faltou, inclusive o que falhou antes, sem duplicar.
-- Os telefones **não são reformatados** (já vêm da Blip como `+<DDI><número>`, de qualquer país), só validados.
+- Os telefones **não ganham `549`** (são de qualquer país): só são limpos (`cleanPhone`). Vão para a API de opt-out e aparecem na resposta só com dígitos, sem `+`.
 - `POST` e não `GET` porque grava na API de opt-out: um `GET` poderia ser repetido ou pré-carregado sozinho por navegadores e ferramentas. Até 5 envios simultâneos por marca. Cada marca é registrada no log (`info`, ou `error` se houve falha) com as contagens e o e-mail de quem rodou.
 - Marca sem chave da Blip (ex.: `DS Automobiles`) ou inválida: 400 `INVALID_QUERY_PARAMS`. Falha ao ler a Blip ou a API de opt-out: 500.
 
 ### Como os opt-outs são lidos da Blip
 
 `getBlipOptOutPhones` pagina o tracking com `$skip`/`$take` (500 por página) até vir uma página incompleta. Os parâmetros precisam do `$`: sem ele a Blip os ignora e devolve só os 20 primeiros. O telefone sai do 5º campo do `action`; quando ele vem vazio, é lido do 6º (`<número>@wa.gw.msging.net`), e trackings sem nenhum dos dois são descartados.
+
+### Telefones
+
+O formato interno é **só dígitos, sem `+`** (código do país + número, ex.: `5491165633136`), e é assim que a API devolve todos os telefones. O `+` entra só no CSV baixado no front. Nenhuma fonte externa (Stellantis, Blip, API de opt-out, API do redirect link, arquivos do usuário) tem o `+` garantido, então todo telefone que vem de fora é limpo com `cleanPhone` (`helpers/phoneHelper.ts`) antes de ser comparado ou devolvido:
+
+- `.replace(/\D/g, "")`: tira tudo que não é dígito, inclusive o `+` (`"+54 9 11 6563-3136"`, `"5491165633136"` → `"5491165633136"`);
+- exige de 8 a 15 dígitos depois da limpeza; fora disso (vazio, curto demais) é inválido e descartado;
+- o resultado é o formato interno usado em todas as comparações (opt-out, inscritos, cliques).
+- Tudo que a API envia para bases, APIs e bancos (ex.: o `POST /OptOut` da migração) também vai sem `+`.
+- Texto com outros caracteres no meio é aceito se, depois da limpeza, sobrar um número de 8 a 15 dígitos.
+
+Por fonte: a Stellantis passa por `formatPhone` (tira tudo que não é dígito e o prefixo `549`/`54`/`9`, e põe `549`, então é indiferente ao `+`); a Blip por `getPhoneFromUserId` e pelo campo de telefone do tracking; a API de opt-out e a migração pelo próprio `cleanPhone`; o redirect link e a base do `reenganche` por `toAudiencePhone`, que parte dele.
 
 ### Erros
 

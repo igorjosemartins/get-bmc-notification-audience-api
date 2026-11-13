@@ -3,7 +3,7 @@ import { getBlipOptOutPhones } from "./blipService.js";
 import { addOptOutApiPhone, getOptOutApiPhones } from "./optOutApiService.js";
 import { BLIP_BRANDS } from "../helpers/blipHelper.js";
 import { BadRequestError } from "../helpers/httpErrors.js";
-import { isInternationalPhone } from "../helpers/optOutHelper.js";
+import { cleanPhone } from "../helpers/phoneHelper.js";
 import { Brand } from "../types/audience.js";
 import { OptOutMigrationResult } from "../types/optOut.js";
 
@@ -37,8 +37,10 @@ async function migrateBrand(brand: Brand): Promise<OptOutMigrationResult> {
   const [blipPhones, apiPhones] = await Promise.all([getBlipOptOutPhones(brand), getOptOutApiPhones(brand)]);
   const existing = new Set(apiPhones);
 
-  const invalid = blipPhones.filter(phone => !isInternationalPhone(phone));
-  const toSend = blipPhones.filter(phone => isInternationalPhone(phone) && !existing.has(phone));
+  // Both sides are already digits only (getBlipOptOutPhones and getOptOutApiPhones clean them); cleaned again so only
+  // valid numbers are sent, without "+"
+  const invalid = blipPhones.filter(phone => cleanPhone(phone) === null);
+  const toSend = [...new Set(blipPhones.map(cleanPhone).filter(phone => phone !== null))].filter(phone => !existing.has(phone));
 
   const migrated: string[] = [];
   const failed: OptOutMigrationResult["failed"] = [];

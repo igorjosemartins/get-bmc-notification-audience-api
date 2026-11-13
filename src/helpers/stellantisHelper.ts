@@ -29,11 +29,14 @@ export function formatName(name: string) {
   }
 }
 
+// Argentine phone in the internal format (digits only, without "+"): everything that is not a digit and the
+// "549"/"54"/"9" prefix are removed, then "549" is added (so it doesn't matter whether Stellantis sends it with "+",
+// country code or neither)
 export function formatPhone(phone: string) {
   try {
-    const formattedPhone = phone.replace(/\D/g, "").replace(/^(549|54|9)/, "");
+    const formattedPhone = String(phone ?? "").replace(/\D/g, "").replace(/^(549|54|9)/, "");
 
-    return `+549${formattedPhone}`;
+    return `549${formattedPhone}`;
   } catch (_) {
     return phone;
   }
