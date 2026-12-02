@@ -164,7 +164,7 @@ Monta a base de contatos. O `notificationType` define a regra e os parâmetros e
 | `notificationType` | `confirmacion`, `beneficio` ou `convocatoria` |
 | `eventId` | inteiro positivo |
 | `isoDate` | ISO 8601 em UTC (ex.: `2026-09-29T22:00:00.000Z`). Comparado com o `fecha` pelo timestamp |
-| `brand` | um dos valores de `BRANDS`: `Ram`, `Jeep`, `Fiat`, `Peugeot`, `Citroën`, `DS Automobiles`. Comparado sem diferenciar maiúsculas, acentos e espaços |
+| `brand` | um dos valores de `BRANDS`: `Ram`, `Jeep`, `Fiat`, `Peugeot`, `Citroën`, `DS Automobiles`, `Leapmotor`. Comparado sem diferenciar maiúsculas, acentos e espaços |
 | `provinces` | repetido para vários valores (`provinces=Mendoza&provinces=San%20Luis`). Vírgula não separa valores. Sem o parâmetro (ou vazio), não há filtro por província |
 
 ```json
@@ -239,7 +239,7 @@ Os opt-outs são lidos em duas camadas, para a fonte poder mudar sem perder as o
 | Blip | `services/blipService.ts` | `getBlipOptOutPhones`, `getAllBlipOptOutPhones` | `GET /opt-out/blip`, `GET /opt-out/blip/all` |
 
 - O `/audience` (`beneficio`, `convocatoria`, `lanzamiento`; o `reenganche` não filtra opt-out) usa só a camada neutra, que hoje lê a API de opt-out. Trocar a fonte é mudar `optOutService.ts`.
-- A API de opt-out é consultada com `GET /OptOut` (todas as marcas) ou `GET /OptOut?brand=Fiat`, e responde `{ length, data: { <marca>: { length, data: ["+<DDI><número>"] } } }`. Ela **pagina** os telefones de cada marca: o `length` da marca é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API **sem acento** (`Citroën` → `Citroen`), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve são comparadas sem diferenciar maiúsculas, acentos e espaços. Os telefones podem vir com ou sem `+`: são limpos por `cleanPhone` (`helpers/phoneHelper.ts`, só dígitos, 8 a 15) sem mexer no código do país; os inválidos são descartados com um `warn` no log. No `POST /OptOut` também vão sem `+`.
+- A API de opt-out separa os opt-outs por **frente** (`CC`, `BMC` e `SC`). Esta ferramenta só usa a **BMC**: os opt-outs das outras frentes não importam. Ela é consultada com `GET /OptOut?front=BMC` (todas as marcas) ou `GET /OptOut?front=BMC&brand=Fiat` (sem `front`, a API devolveria todas as frentes), e responde `{ <marca>: { <frente>: { length, data: ["<DDI><número>"] } } }`; o client lê só a chave `BMC` de cada marca (`OPT_OUT_FRONT` em `types/optOut.ts`). Se a resposta vier em outro formato, a chamada falha (500) em vez de devolver uma lista vazia, que deixaria quem pediu opt-out na base. Ela **pagina** os telefones de cada marca: o `length` da frente é o total, mas a lista traz só uma página (50 por padrão; `pageSize` vai até 100; `page` começa em 1). O `clients/optOutClient.ts` busca todas as páginas com `pageSize=100` e junta tudo; sem isso, só os primeiros 50 de cada marca seriam vistos. A marca vai para a API com o nome que ela usa (`toApiBrand`): **sem acento** (`Citroën` → `Citroen`) e `DS Automobiles` → `DS` (ela recusa `DS Automobiles` com 400), tanto no `?brand=` quanto no body do `POST`; as chaves que ela devolve (`Citroën`, `DS`) são comparadas com esse nome sem diferenciar maiúsculas, acentos e espaços. Os telefones podem vir com ou sem `+`: são limpos por `cleanPhone` (`helpers/phoneHelper.ts`, só dígitos, 8 a 15) sem mexer no código do país; os inválidos são descartados com um `warn` no log. No `POST /OptOut` (`{ brand, front: "BMC", phoneNumber }`; o `front` é obrigatório) também vão sem `+`.
 - Para levar os opt-outs da Blip para a API de opt-out, use o [`POST /opt-out/migrate`](#post-opt-outmigrate).
 - Cada fonte nova ganha o seu service (`get<Fonte>OptOutPhones`, `getAll<Fonte>OptOutPhones`) e, se precisar, as suas rotas e controllers em `controllers/optOutController.ts`.
 
@@ -258,7 +258,7 @@ Telefones em opt-out na marca: lista de strings só com dígitos (sem `+`), cada
 ### `GET /opt-out/all` e `GET /opt-out/blip/all`
 
 Sem parâmetros. Cada marca vem no mesmo formato do `/opt-out`; o `length` da raiz é o número de marcas.
-- `/opt-out/all` (fonte atual): uma única chamada `GET /OptOut`, sem `brand`. Traz todas as marcas de `BRANDS` (vazias quando a API não tem nenhum opt-out delas, inclusive `DS Automobiles`) e qualquer outra marca que a API devolver.
+- `/opt-out/all` (fonte atual): uma única chamada `GET /OptOut`, sem `brand`. Traz todas as marcas de `BRANDS` (vazias quando a API não tem nenhum opt-out BMC delas) e qualquer outra marca que a API devolver.
 - `/opt-out/blip/all`: as marcas com chave da Blip ativa (`BLIP_BRANDS` em `helpers/blipHelper.ts`: Fiat, Jeep, Ram, Peugeot e Citroën), buscadas em paralelo. Se a Blip falhar em qualquer marca, a rota toda responde 500.
 
 ```json
@@ -278,7 +278,7 @@ Ao ativar a chave de uma marca nova em `getAuthKeyByBrand`, adicione-a também e
 
 ### `POST /opt-out/migrate`
 
-Copia os opt-outs do tracking da Blip (últimos 188 dias) para a API de opt-out, com um `POST /OptOut` (`{ "brand", "phoneNumber" }`) por telefone. Não recebe body: só o `brand` opcional na query.
+Copia os opt-outs do tracking da Blip (últimos 188 dias) para a API de opt-out, com um `POST /OptOut` (`{ "brand", "front": "BMC", "phoneNumber" }`) por telefone, e compara só com os opt-outs BMC que já existem. Não recebe body: só o `brand` opcional na query.
 
 | Param | Obrigatório | Formato |
 |---|---|---|
@@ -307,7 +307,7 @@ POST /opt-out/migrate
 - **Pode rodar de novo:** antes de enviar, a migração consulta a API de opt-out e pula quem já existe. Uma segunda rodada só envia o que faltou, inclusive o que falhou antes, sem duplicar.
 - Os telefones **não ganham `549`** (são de qualquer país): só são limpos (`cleanPhone`). Vão para a API de opt-out e aparecem na resposta só com dígitos, sem `+`.
 - `POST` e não `GET` porque grava na API de opt-out: um `GET` poderia ser repetido ou pré-carregado sozinho por navegadores e ferramentas. Até 5 envios simultâneos por marca. Cada marca é registrada no log (`info`, ou `error` se houve falha) com as contagens e o e-mail de quem rodou.
-- Marca sem chave da Blip (ex.: `DS Automobiles`) ou inválida: 400 `INVALID_QUERY_PARAMS`. Falha ao ler a Blip ou a API de opt-out: 500.
+- Marca sem chave da Blip (ex.: `DS Automobiles`, `Leapmotor`) ou inválida: 400 `INVALID_QUERY_PARAMS`. Falha ao ler a Blip ou a API de opt-out: 500.
 
 ### Como os opt-outs são lidos da Blip
 
@@ -377,6 +377,8 @@ Uma requisição passa por: `hooks/auth` → `routes` → `controllers` (valida�
 1. Adicione o nome em `BRANDS` (`types/audience.ts`).
 2. Adicione a router key em `config.ts` e no `.env.example`.
 3. Adicione o `case` em `getAuthKeyByBrand` e o nome em `BLIP_BRANDS` (ambos em `helpers/blipHelper.ts`). O valor comparado passa pelo `normalizeToUpperCase`, então fica em maiúsculas, sem acentos e sem espaços (ex.: `"DSAUTOMOBILES"`).
+4. Adicione o nome em `BRANDS` do front (`frontend/src/constants.ts`).
+5. Se a API de opt-out usar outro nome para a marca (como `DS` para `DS Automobiles`), mapeie em `toApiBrand` (`services/optOutApiService.ts`). Na Stellantis, o nome é comparado com o campo `marca` do cadastro.
 
 ## Logs
 
